@@ -6,7 +6,7 @@ Independent Go poller for the Sentinel monitoring engine. It shares the same Pos
 sentinel/
 ├── sentinel-api/      # TypeScript / NestJS + Bun (REST API, Prisma ORM)
 ├── frontend/          # React + Vite SPA (login & monitors dashboard)
-└── sentinel-worker/   # This package — Go poller
+└── backend/           # This package — Go module (worker, API in progress)
 ```
 
 ## How It Works
@@ -33,7 +33,7 @@ internal/worker/          # poll loop + check/persist logic
 
 ## Build and Run
 
-From `sentinel-worker/`:
+From `backend/`:
 
 ```bash
 # Build binary
@@ -56,7 +56,7 @@ make up    # docker compose up -d --build
 Or build the worker standalone from the repo root:
 
 ```bash
-docker build -t sentinel-worker ./sentinel-worker
+docker build -t sentinel-worker ./backend
 ```
 
 ## Gotchas

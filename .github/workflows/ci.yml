@@ -72,7 +72,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: sentinel-worker
+        working-directory: backend
 
     steps:
       - uses: actions/checkout@v5
@@ -80,8 +80,8 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version-file: sentinel-worker/go.mod
-          cache-dependency-path: sentinel-worker/go.sum
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
 
       - name: Vet
         run: go vet ./...

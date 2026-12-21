@@ -5,7 +5,7 @@ package checker
 import (
 	"context"
 
-	"github.com/EliottV17/sentinel-worker/internal/models"
+	"github.com/EliottV17/sentinel-project/backend/internal/models"
 )
 
 type Monitor = models.Monitor

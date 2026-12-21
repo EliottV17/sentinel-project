@@ -85,7 +85,7 @@ The worker applies hourly retention by default: check results older than 30 days
 
 ```text
 sentinel-api/          NestJS REST API, Prisma schema/migrations, Jest tests
-sentinel-worker/       Go checker registry, poll loop, retention, health command
+backend/               Go module: checker registry, poll loop, retention, health command
 frontend/              React SPA, Vite, Vitest, Nginx configurations
 seed/                  Demo and public-status monitor manifests used by seeding
 compose.yaml           Local development stack
@@ -96,7 +96,7 @@ The API owns schema migrations and seed execution. The worker does not create or
 
 ## Development and verification
 
-Use Bun 1.4.x for package scripts, Node.js for Jest/Vitest test runners, and Go 1.26.12 or later for the worker (matching `sentinel-worker/go.mod`). The root `Makefile` wraps the package-scoped commands; there is no root package manager.
+Use Bun 1.4.x for package scripts, Node.js for Jest/Vitest test runners, and Go 1.26.12 or later for the worker (matching `backend/go.mod`). The root `Makefile` wraps the package-scoped commands; there is no root package manager.
 
 ```bash
 make install    # bun install (API, frontend), Prisma client, go mod download

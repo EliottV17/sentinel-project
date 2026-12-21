@@ -53,7 +53,7 @@ services:
       start_period: 90s
 
   worker:
-    build: ./sentinel-worker
+    build: ./backend
     container_name: sentinel_worker
     restart: always
     depends_on:

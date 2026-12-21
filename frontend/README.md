@@ -1,6 +1,6 @@
 # Sentinel Frontend
 
-React SPA dashboard for the Sentinel uptime monitoring engine. It talks exclusively to the [sentinel-api](../sentinel-api/README.md) REST backend: all monitoring work (checks, state transitions, alerts) is executed by the [sentinel-worker](../sentinel-worker/README.md) in Go — this package only renders state and issues CRUD calls.
+React SPA dashboard for the Sentinel uptime monitoring engine. It talks exclusively to the [sentinel-api](../sentinel-api/README.md) REST backend: all monitoring work (checks, state transitions, alerts) is executed by the [sentinel-worker](../backend/README.md) in Go — this package only renders state and issues CRUD calls.
 
 ## Tech Stack
 

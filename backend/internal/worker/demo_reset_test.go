@@ -82,7 +82,7 @@ func (tx *fakeDemoTx) Exec(_ context.Context, q string, args ...any) (pgconn.Com
 				delete(tx.monitorOwners, id)
 			}
 		}
-	case `INSERT INTO monitor (user_id, name, target, check_type, check_config, frequency, state, seed_key, created_at, consecutive_failures) VALUES ($1,$2,$3,$4,$5,$6,'Active',$7,CURRENT_TIMESTAMP,0)`:
+	case `INSERT INTO monitor (user_id, name, target, check_type, check_config, frequency, state, seed_key, created_at, consecutive_failures) VALUES ($1,$2,$3,$4,$5,$6,'Active',$7,(now() AT TIME ZONE 'utc'),0)`:
 		tx.nextMonitorID++
 		if tx.monitorOwners != nil {
 			tx.monitorOwners[tx.nextMonitorID] = userID
@@ -149,7 +149,7 @@ func TestResetDemoAccountScopesAndRestoresManifest(t *testing.T) {
 			}
 			for i, wantKey := range []string{"one", "two"} {
 				call := tx.calls[i+3]
-				if call.query != `INSERT INTO monitor (user_id, name, target, check_type, check_config, frequency, state, seed_key, created_at, consecutive_failures) VALUES ($1,$2,$3,$4,$5,$6,'Active',$7,CURRENT_TIMESTAMP,0)` || len(call.args) != 7 || call.args[0] != 42 || call.args[6] != wantKey {
+				if call.query != `INSERT INTO monitor (user_id, name, target, check_type, check_config, frequency, state, seed_key, created_at, consecutive_failures) VALUES ($1,$2,$3,$4,$5,$6,'Active',$7,(now() AT TIME ZONE 'utc'),0)` || len(call.args) != 7 || call.args[0] != 42 || call.args[6] != wantKey {
 					t.Fatalf("unexpected restored seed: %#v", call)
 				}
 			}

@@ -119,7 +119,7 @@ func resetDemoAccount(ctx context.Context, db demoResetDB, email, manifestPath s
 		}
 	}
 	for _, m := range monitors {
-		if _, err = tx.Exec(dbCtx, `INSERT INTO monitor (user_id, name, target, check_type, check_config, frequency, state, seed_key, created_at, consecutive_failures) VALUES ($1,$2,$3,$4,$5,$6,'Active',$7,CURRENT_TIMESTAMP,0)`, userID, m.Name, m.Target, m.CheckType, m.CheckConfig, m.Frequency, m.SeedKey); err != nil {
+		if _, err = tx.Exec(dbCtx, `INSERT INTO monitor (user_id, name, target, check_type, check_config, frequency, state, seed_key, created_at, consecutive_failures) VALUES ($1,$2,$3,$4,$5,$6,'Active',$7,(now() AT TIME ZONE 'utc'),0)`, userID, m.Name, m.Target, m.CheckType, m.CheckConfig, m.Frequency, m.SeedKey); err != nil {
 			return fmt.Errorf("restore demo monitor %q: %w", m.SeedKey, err)
 		}
 	}

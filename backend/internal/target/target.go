@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"golang.org/x/net/idna"
 )
 
 // Message is the validation message for an invalid target.
@@ -21,6 +23,16 @@ var blockedExact = map[string]bool{
 }
 
 var blockedPrefixes = []string{"127.", "10.", "192.168.", "169.254.", "0."}
+
+// domainToASCII follows the WHATWG URL "domain to ASCII" step (UTS #46, non-transitional,
+// no STD3 or hyphen checks), so full-width or otherwise mapped characters become the ASCII
+// name Node would see (for example "ｌｏｃａｌｈｏｓｔ" → "localhost", "127。0。0。1" → "127.0.0.1").
+var domainToASCII = idna.New(
+	idna.MapForLookup(),
+	idna.Transitional(false),
+	idna.StrictDomainName(false),
+	idna.BidiRule(),
+)
 
 // Valid reports whether value is a string holding an allowed monitor target.
 func Valid(value any) bool {
@@ -47,6 +59,13 @@ func Valid(value any) bool {
 	hostname := strings.ToLower(parsed.Hostname())
 	if hostname == "" || strings.Contains(hostname, "%") {
 		return false
+	}
+	if !strings.Contains(hostname, ":") { // IPv6 literals skip IDNA, as in WHATWG
+		ascii, err := domainToASCII.ToASCII(hostname)
+		if err != nil || ascii == "" {
+			return false
+		}
+		hostname = strings.ToLower(ascii)
 	}
 	if blockedName(hostname) {
 		return false

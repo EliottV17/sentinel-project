@@ -73,7 +73,14 @@ func TestEveryRouteAnswersWithAndWithoutTrailingSlash(t *testing.T) {
 			case !rt.public:
 				assertError(t, rec, 401, "Not authenticated", "Unauthorized")
 			case rt.method == "POST":
-				assertError(t, rec, 501, "Not implemented", "Not Implemented")
+				// Empty body: validation (400) or, without DEMO_USER_EMAIL, demo login unavailable (503).
+				want := 400
+				if strings.HasSuffix(rt.path, "/demo-login") {
+					want = 503
+				}
+				if rec.Code != want {
+					t.Fatalf("%s %s: %d %s, want %d", rt.method, path, rec.Code, rec.Body.String(), want)
+				}
 			default:
 				if rec.Code != 200 {
 					t.Fatalf("%s %s: %d %s", rt.method, path, rec.Code, rec.Body.String())

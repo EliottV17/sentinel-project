@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -145,6 +146,72 @@ func TestRateLimiterSweepsExpiredWindows(t *testing.T) {
 	limiter.hit("d", 1, time.Hour)
 	if n := limiter.size(); n != 1 {
 		t.Fatalf("windows after sweep = %d, want 1", n)
+	}
+}
+
+func TestRateLimiterDefaultWindowCap(t *testing.T) {
+	if got := newRateLimiter(time.Now).maxWindows; got != 100_000 {
+		t.Fatalf("maxWindows = %d, want 100000", got)
+	}
+}
+
+func TestRateLimiterCapEvictsOldestLiveWindows(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	limiter := newRateLimiter(func() time.Time { return now })
+	limiter.maxWindows = 3
+	for _, key := range []string{"a", "b", "c"} {
+		limiter.hit(key, 1, time.Hour)
+		now = now.Add(time.Second)
+	}
+	if ok, _ := limiter.hit("d", 1, time.Hour); !ok {
+		t.Fatal("new key blocked at the cap")
+	}
+	if n := limiter.size(); n != 3 {
+		t.Fatalf("windows = %d, want 3", n)
+	}
+	// b, c and d are still live; a (the oldest) was evicted, so it starts a new window.
+	for _, key := range []string{"b", "c", "d"} {
+		if ok, _ := limiter.hit(key, 1, time.Hour); ok {
+			t.Fatalf("%s lost its window", key)
+		}
+	}
+	if ok, _ := limiter.hit("a", 1, time.Hour); !ok {
+		t.Fatal("oldest window a was not evicted")
+	}
+	if n := limiter.size(); n != 3 {
+		t.Fatalf("windows = %d, want 3", n)
+	}
+}
+
+func TestRateLimiterCapSweepsExpiredBeforeEvicting(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	limiter := newRateLimiter(func() time.Time { return now })
+	limiter.maxWindows = 3
+	limiter.hit("short", 1, time.Second)
+	now = now.Add(time.Second)
+	limiter.hit("b", 1, time.Hour)
+	limiter.hit("c", 1, time.Hour)
+	now = now.Add(time.Second) // "short" expired, well before the periodic sweep
+	if ok, _ := limiter.hit("d", 1, time.Hour); !ok {
+		t.Fatal("new key blocked at the cap")
+	}
+	for _, key := range []string{"b", "c", "d"} {
+		if ok, _ := limiter.hit(key, 1, time.Hour); ok {
+			t.Fatalf("live window %s was evicted although an expired one was available", key)
+		}
+	}
+}
+
+func TestRateLimiterNeverExceedsCap(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	limiter := newRateLimiter(func() time.Time { return now })
+	limiter.maxWindows = 50
+	for i := 0; i < 1000; i++ {
+		limiter.hit("ip-"+strconv.Itoa(i), 5, time.Hour)
+		now = now.Add(time.Millisecond)
+		if n := limiter.size(); n > 50 {
+			t.Fatalf("after %d keys: windows = %d, want <= 50", i+1, n)
+		}
 	}
 }
 

@@ -136,11 +136,15 @@ func isEmail() rule {
 	}
 }
 
+// isInt is @IsInt narrowed to the int32 range of the database INTEGER columns: an
+// integer-valued number outside [-2147483648, 2147483647] (e.g. 1e20) fails with the same
+// "must be an integer number" message instead of overflowing later (deliberate deviation:
+// class-validator accepts it and Prisma then failed with a 500).
 func isInt() rule {
 	return rule{
 		ok: func(value any) bool {
-			n, ok := numberOf(value)
-			return ok && n == math.Trunc(n)
+			_, ok := int32Of(value)
+			return ok
 		},
 		message: func(f string) string { return f + " must be an integer number" },
 	}
@@ -209,14 +213,19 @@ func numberOf(value any) (float64, bool) {
 	return n, true
 }
 
-// intValue returns a validated integer property.
-func intValue(body *requestBody, key string) (int64, bool) {
-	value, _ := body.get(key)
+// int32Of returns an integer-valued finite JSON number within the int32 range.
+func int32Of(value any) (int64, bool) {
 	n, ok := numberOf(value)
-	if !ok || n != math.Trunc(n) {
+	if !ok || n != math.Trunc(n) || n < math.MinInt32 || n > math.MaxInt32 {
 		return 0, false
 	}
 	return int64(n), true
+}
+
+// intValue returns a validated integer property (int32 range, see isInt).
+func intValue(body *requestBody, key string) (int64, bool) {
+	value, _ := body.get(key)
+	return int32Of(value)
 }
 
 // stringValue returns a string property.

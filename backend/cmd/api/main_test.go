@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCommandName(t *testing.T) {
@@ -45,6 +47,24 @@ func TestMigrateNeedsOnlyDatabaseURL(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "SECRET_KEY") || strings.Contains(err.Error(), "CORS_ORIGINS") {
 		t.Fatalf("migrate ran the full API config: %v", err)
+	}
+}
+
+func TestHTTPServerTimeouts(t *testing.T) {
+	handler := http.NotFoundHandler()
+	server := newHTTPServer(":8000", handler)
+	if server.Addr != ":8000" || server.Handler == nil {
+		t.Fatalf("server = %+v", server)
+	}
+	for name, tc := range map[string]struct{ got, want time.Duration }{
+		"ReadHeaderTimeout": {server.ReadHeaderTimeout, 10 * time.Second},
+		"ReadTimeout":       {server.ReadTimeout, 15 * time.Second},
+		"WriteTimeout":      {server.WriteTimeout, 30 * time.Second},
+		"IdleTimeout":       {server.IdleTimeout, 60 * time.Second},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s = %v, want %v", name, tc.got, tc.want)
+		}
 	}
 }
 

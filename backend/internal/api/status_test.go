@@ -1,9 +1,13 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -127,6 +131,72 @@ func TestStatusCacheConcurrentCallersShareOneQuery(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("loads = %d, want 1", calls.Load())
+	}
+}
+
+// captureLogs redirects the default slog logger to a buffer for the test.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &buf
+}
+
+func TestHealthLogsPingErrorAtWarn(t *testing.T) {
+	logs := captureLogs(t)
+	s := unitServer(t, nil)
+	s.ping = func(context.Context) error { return errors.New("dial tcp: connection refused") }
+	assertError(t, send(s.Handler(), "GET", "/api/v1/health", "", nil), 503, "Database unavailable", "Service Unavailable")
+	out := logs.String()
+	if !strings.Contains(out, "level=WARN") || !strings.Contains(out, "dial tcp: connection refused") {
+		t.Fatalf("log = %q, want a WARN entry with the ping error", out)
+	}
+}
+
+func TestPublicStatusClientGoneIsNotAnError(t *testing.T) {
+	for name, ctx := range map[string]func() (context.Context, context.CancelFunc){
+		"canceled": func() (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			return ctx, cancel
+		},
+		"deadline": func() (context.Context, context.CancelFunc) {
+			return context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := captureLogs(t)
+			s := unitServer(t, nil)
+			release := make(chan struct{})
+			t.Cleanup(func() { close(release) })
+			s.status.load = func(context.Context) ([]publicStatus, error) {
+				<-release
+				return []publicStatus{}, nil
+			}
+			reqCtx, cancel := ctx()
+			defer cancel()
+			req := httptest.NewRequest("GET", "/api/v1/public/status", nil).WithContext(reqCtx)
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, req)
+			if rec.Body.Len() != 0 {
+				t.Fatalf("body = %q, want nothing written for a gone client", rec.Body.String())
+			}
+			if out := logs.String(); strings.Contains(out, "level=ERROR") {
+				t.Fatalf("log = %q, want no ERROR entry", out)
+			}
+		})
+	}
+}
+
+func TestPublicStatusLoadTimeoutIsStillAnError(t *testing.T) {
+	logs := captureLogs(t)
+	s := unitServer(t, nil)
+	s.status.load = func(context.Context) ([]publicStatus, error) { return nil, context.DeadlineExceeded }
+	assertError(t, send(s.Handler(), "GET", "/api/v1/public/status", "", nil), 500, "Internal server error", "")
+	if !strings.Contains(logs.String(), "level=ERROR") {
+		t.Fatalf("log = %q, want an ERROR entry when the query itself times out", logs.String())
 	}
 }
 

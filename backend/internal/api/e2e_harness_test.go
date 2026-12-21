@@ -3,7 +3,10 @@
 // Shared harness for the API integration tests (go test -tags e2e ./internal/api/...).
 // It needs DATABASE_URL pointing at a disposable database whose name contains "test"
 // (e.g. sentinel_tests_db); load sentinel-api/test/e2e.env (or its successor) first.
-// Tests using it must not run in parallel: they share and truncate one database.
+// Tests using it must not run in parallel: they share and truncate one database. Run
+// e2e packages one at a time (go test -p 1 -tags e2e ./...; the Makefile passes -p 1):
+// database.Migrate serializes concurrent migrations with an advisory lock, but separate
+// packages would still truncate each other's data.
 package api
 
 import (

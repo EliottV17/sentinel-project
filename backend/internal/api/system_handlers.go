@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -19,6 +21,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	if err := s.ping(ctx); err != nil {
+		slog.Warn("health check: database ping failed", "error", err)
 		writeError(w, http.StatusServiceUnavailable, "Database unavailable")
 		return
 	}
@@ -29,6 +32,12 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePublicStatus(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.status.get(r.Context())
 	if err != nil {
+		// The caller's context ended (client gone or its deadline passed): not a database
+		// failure, nothing to log or answer. A timed-out shared query still is an error,
+		// because then the request context itself is not done.
+		if ctxErr := r.Context().Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+			return
+		}
 		writeInternalError(w, r, err)
 		return
 	}

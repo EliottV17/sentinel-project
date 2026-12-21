@@ -29,6 +29,16 @@ import (
 
 const shutdownTimeout = 10 * time.Second
 
+// HTTP server timeouts: bound slow clients (slowloris headers or bodies, stalled reads of
+// responses) and idle keep-alive connections. WriteTimeout stays above the longest
+// handler bound (status refresh 10 s, health ping 5 s).
+const (
+	readHeaderTimeout = 10 * time.Second
+	readTimeout       = 15 * time.Second
+	writeTimeout      = 30 * time.Second
+	idleTimeout       = 60 * time.Second
+)
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := run(ctx, os.Args[1:], os.Getenv)
@@ -92,6 +102,18 @@ func seedDatabase(ctx context.Context, getenv func(string) string) error {
 	return seed.Run(ctx, cfg, pool, getenv)
 }
 
+// newHTTPServer builds the API server with the timeouts above.
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+}
+
 func serve(ctx context.Context, getenv func(string) string) error {
 	cfg, err := config.Load(getenv)
 	if err != nil {
@@ -103,11 +125,7 @@ func serve(ctx context.Context, getenv func(string) string) error {
 	}
 	defer pool.Close()
 
-	server := &http.Server{
-		Addr:              ":" + cfg.Port,
-		Handler:           api.NewServer(cfg, pool),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	server := newHTTPServer(":"+cfg.Port, api.NewServer(cfg, pool))
 	failed := make(chan error, 1)
 	go func() { failed <- server.ListenAndServe() }()
 	slog.Info("Sentinel API listening", "addr", server.Addr)

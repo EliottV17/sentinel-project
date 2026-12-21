@@ -92,10 +92,25 @@ func blockedName(hostname string) bool {
 	return false
 }
 
+var (
+	// cgnat is the shared address space of carrier-grade NAT (RFC 6598).
+	cgnat = netip.MustParsePrefix("100.64.0.0/10")
+	// nat64 is the NAT64 well-known prefix (RFC 6052); it embeds IPv4 addresses, so the
+	// whole prefix is rejected rather than decoding the embedded address.
+	nat64 = netip.MustParsePrefix("64:ff9b::/96")
+	// limitedBroadcast is the IPv4 limited broadcast address.
+	limitedBroadcast = netip.AddrFrom4([4]byte{255, 255, 255, 255})
+)
+
+// blockedAddr rejects loopback, private (10/8, 172.16/12, 192.168/16, fc00::/7),
+// link-local, unspecified, 0.0.0.0/8, CGNAT, multicast (IPv4 and IPv6), limited broadcast
+// and NAT64 addresses. IPv4-mapped IPv6 forms are unmapped first, so they get the IPv4
+// rules.
 func blockedAddr(addr netip.Addr) bool {
 	addr = addr.Unmap()
 	return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
-		addr.IsUnspecified() || (addr.Is4() && addr.As4()[0] == 0)
+		addr.IsMulticast() || addr.IsUnspecified() || (addr.Is4() && addr.As4()[0] == 0) ||
+		addr == limitedBroadcast || cgnat.Contains(addr) || nat64.Contains(addr)
 }
 
 // ipLiteral parses hostname as an IPv6 literal or as an IPv4 address in any notation the

@@ -134,8 +134,8 @@ func TestSSRFBlockedTargets(t *testing.T) {
 			"home.router":            {net.ParseIP("192.168.1.1")},
 			"cgnat.test":             {net.ParseIP("100.64.1.1")},
 			"ipv4mapped.test":        {net.ParseIP("::ffff:127.0.0.1")},
-			"db":                     {net.ParseIP("172.18.0.2")}, // Docker internal postgres
-			"api":                    {net.ParseIP("172.18.0.3")}, // Docker internal api
+			"db":                     {net.ParseIP("172.18.0.2")},                              // Docker internal postgres
+			"api":                    {net.ParseIP("172.18.0.3")},                              // Docker internal api
 			"mixed-dns.attacker.com": {net.ParseIP("93.184.216.34"), net.ParseIP("127.0.0.1")}, // Mixed DNS with private IP
 		},
 	}

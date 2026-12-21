@@ -3,6 +3,7 @@ module github.com/EliottV17/sentinel-project/backend
 go 1.26.12
 
 require (
+	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/jackc/pgx/v5 v5.12.0
 	github.com/pressly/goose/v3 v3.30.2
 )

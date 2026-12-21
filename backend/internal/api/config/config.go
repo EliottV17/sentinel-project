@@ -67,17 +67,18 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.CORSOrigins = origins
 
 	var errs []error
-	number := func(key string, fallback float64) float64 {
+	positiveInt := func(key string, fallback int) int {
 		raw := strings.TrimSpace(getenv(key))
 		if raw == "" {
 			return fallback
 		}
 		value, err := strconv.ParseFloat(raw, 64)
-		if err != nil || math.IsInf(value, 0) || math.IsNaN(value) {
-			errs = append(errs, fmt.Errorf("%s must be a number", key))
+		if err != nil || math.IsInf(value, 0) || math.IsNaN(value) || value <= 0 || value != math.Trunc(value) ||
+			value > math.MaxInt32 {
+			errs = append(errs, fmt.Errorf("%s must be a positive integer", key))
 			return fallback
 		}
-		return value
+		return int(value)
 	}
 	positive := func(key string, fallback float64) float64 {
 		raw := strings.TrimSpace(getenv(key))
@@ -92,25 +93,21 @@ func Load(getenv func(string) string) (Config, error) {
 		return value
 	}
 
-	cfg.AccessTokenTTL = minutes(number("ACCESS_TOKEN_EXPIRE_MINUTES", 30))
-	cfg.DemoAccessTokenTTL = minutes(number("DEMO_ACCESS_TOKEN_EXPIRE_MINUTES", 15))
-	cfg.DemoMaxMonitors = int(number("DEMO_MAX_MONITORS", 3))
-	cfg.DemoMinFrequency = int(number("DEMO_MIN_FREQUENCY_SECONDS", 60))
-	cfg.MinFrequency = int(number("MIN_MONITOR_FREQUENCY_SECONDS", 60))
-	cfg.MaxMonitorsPerUser = int(number("MAX_MONITORS_PER_USER", 10))
+	cfg.AccessTokenTTL = time.Duration(positiveInt("ACCESS_TOKEN_EXPIRE_MINUTES", 30)) * time.Minute
+	cfg.DemoAccessTokenTTL = time.Duration(positiveInt("DEMO_ACCESS_TOKEN_EXPIRE_MINUTES", 15)) * time.Minute
+	cfg.DemoMaxMonitors = positiveInt("DEMO_MAX_MONITORS", 3)
+	cfg.DemoMinFrequency = positiveInt("DEMO_MIN_FREQUENCY_SECONDS", 60)
+	cfg.MinFrequency = positiveInt("MIN_MONITOR_FREQUENCY_SECONDS", 60)
+	cfg.MaxMonitorsPerUser = positiveInt("MAX_MONITORS_PER_USER", 10)
 	cfg.StatusUptimeWindowHours = positive("STATUS_UPTIME_WINDOW_HOURS", 24)
 	cfg.StatusCacheTTL = time.Duration(positive("STATUS_CACHE_TTL_SECONDS", 30) * float64(time.Second))
 	cfg.ThrottleDefaultTTL = time.Duration(positive("THROTTLE_DEFAULT_TTL", 60000) * float64(time.Millisecond))
-	cfg.ThrottleDefaultLimit = int(positive("THROTTLE_DEFAULT_LIMIT", 100))
+	cfg.ThrottleDefaultLimit = positiveInt("THROTTLE_DEFAULT_LIMIT", 100)
 
 	if err := errors.Join(errs...); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
-}
-
-func minutes(value float64) time.Duration {
-	return time.Duration(value * float64(time.Minute))
 }
 
 func stringOr(value, fallback string) string {

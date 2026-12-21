@@ -75,6 +75,47 @@ func TestDevelopmentCORSOriginsList(t *testing.T) {
 	}
 }
 
+func TestIntegerSettingsMustBePositiveIntegers(t *testing.T) {
+	keys := []string{
+		"ACCESS_TOKEN_EXPIRE_MINUTES", "DEMO_ACCESS_TOKEN_EXPIRE_MINUTES", "DEMO_MAX_MONITORS",
+		"DEMO_MIN_FREQUENCY_SECONDS", "MIN_MONITOR_FREQUENCY_SECONDS", "MAX_MONITORS_PER_USER",
+		"THROTTLE_DEFAULT_LIMIT",
+	}
+	for _, key := range keys {
+		for _, bad := range []string{"0", "-1", "1.5", "abc", "Infinity"} {
+			_, err := Load(env(map[string]string{"DATABASE_URL": "postgres://x/db", key: bad}))
+			if err == nil || !strings.Contains(err.Error(), key+" must be a positive integer") {
+				t.Fatalf("%s=%q: err = %v, want %q", key, bad, err, key+" must be a positive integer")
+			}
+		}
+	}
+}
+
+func TestIntegerSettingsAcceptPositiveIntegers(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"DATABASE_URL": "postgres://x/db", "ACCESS_TOKEN_EXPIRE_MINUTES": "45", "DEMO_ACCESS_TOKEN_EXPIRE_MINUTES": " 5 ",
+		"DEMO_MAX_MONITORS": "2", "DEMO_MIN_FREQUENCY_SECONDS": "120", "MIN_MONITOR_FREQUENCY_SECONDS": "30",
+		"MAX_MONITORS_PER_USER": "7", "THROTTLE_DEFAULT_LIMIT": "250", "THROTTLE_DEFAULT_TTL": "1500",
+	}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.AccessTokenTTL != 45*time.Minute || cfg.DemoAccessTokenTTL != 5*time.Minute || cfg.DemoMaxMonitors != 2 ||
+		cfg.DemoMinFrequency != 120 || cfg.MinFrequency != 30 || cfg.MaxMonitorsPerUser != 7 ||
+		cfg.ThrottleDefaultLimit != 250 || cfg.ThrottleDefaultTTL != 1500*time.Millisecond {
+		t.Fatalf("unexpected values: %+v", cfg)
+	}
+}
+
+func TestThrottleDefaultTTLMustBePositive(t *testing.T) {
+	for _, bad := range []string{"0", "-5", "abc"} {
+		_, err := Load(env(map[string]string{"DATABASE_URL": "postgres://x/db", "THROTTLE_DEFAULT_TTL": bad}))
+		if err == nil || !strings.Contains(err.Error(), "THROTTLE_DEFAULT_TTL must be a positive finite number") {
+			t.Fatalf("THROTTLE_DEFAULT_TTL=%q: err = %v", bad, err)
+		}
+	}
+}
+
 func TestStatusSettingsMustBePositive(t *testing.T) {
 	for _, key := range []string{"STATUS_UPTIME_WINDOW_HOURS", "STATUS_CACHE_TTL_SECONDS"} {
 		for _, bad := range []string{"0", "-1", "abc"} {

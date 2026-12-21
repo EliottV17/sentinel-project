@@ -16,13 +16,32 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// Migrate applies every pending migration to the database at databaseURL.
+// migrationLockKey is the pg_advisory_lock key that serializes concurrent migrations.
+const migrationLockKey int64 = 0x53454e54494e454c // "SENTINEL"
+
+// Migrate applies every pending migration to the database at databaseURL. Concurrent
+// callers (several API containers, parallel test packages) serialize on a session-level
+// advisory lock held on one connection for the whole goose Up.
 func Migrate(ctx context.Context, databaseURL string) error {
 	db, err := sql.Open("pgx", databaseURL)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer db.Close()
+
+	lockConn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("connect database: %w", err)
+	}
+	defer lockConn.Close()
+	if _, err := lockConn.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, migrationLockKey); err != nil {
+		return fmt.Errorf("acquire migration lock: %w", err)
+	}
+	// Unlock on the same session even if ctx is canceled; closing the session (db.Close)
+	// would release it as well.
+	defer func() {
+		_, _ = lockConn.ExecContext(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, migrationLockKey)
+	}()
 
 	dir, err := fs.Sub(migrations, "migrations")
 	if err != nil {

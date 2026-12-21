@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,6 +67,9 @@ func queryInt(w http.ResponseWriter, r *http.Request, name string, fallback int6
 // ---- Client IP (Express "trust proxy" 1) ----
 
 // clientIP is the last X-Forwarded-For entry when present, otherwise the remote address.
+// Like Express "trust proxy" 1 this trusts exactly one hop: the API must sit behind
+// exactly one trusted reverse proxy that appends the client address, or be reached
+// directly with no proxy (then clients can spoof the header and their rate-limit key).
 func clientIP(r *http.Request) string {
 	forwarded := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
 	entries := strings.Split(forwarded, ",")
@@ -116,24 +120,70 @@ func corsMiddleware(origins []string, next http.Handler) http.Handler {
 
 // ---- Rate limiting (fixed window per route + throttler + client IP) ----
 
-const rateLimitSweepInterval = time.Minute
+const (
+	rateLimitSweepInterval = time.Minute
+	// maxRateWindows bounds the limiter memory (one window per route, throttler and
+	// client IP).
+	maxRateWindows = 100_000
+)
 
 type rateWindow struct {
-	count   int
-	resetAt time.Time
+	count     int
+	startedAt time.Time
+	resetAt   time.Time
 }
 
 // rateLimiter keeps fixed windows in memory; expired windows are swept at most once per
-// rateLimitSweepInterval, during a hit.
+// rateLimitSweepInterval, during a hit. At most maxWindows windows live at once: a new
+// window at the cap first sweeps expired windows and, if still full, evicts the oldest
+// live ones (an evicted client simply starts a new window).
 type rateLimiter struct {
-	mu        sync.Mutex
-	now       func() time.Time
-	windows   map[string]*rateWindow
-	nextSweep time.Time
+	mu         sync.Mutex
+	now        func() time.Time
+	windows    map[string]*rateWindow
+	nextSweep  time.Time
+	maxWindows int
 }
 
 func newRateLimiter(now func() time.Time) *rateLimiter {
-	return &rateLimiter{now: now, windows: map[string]*rateWindow{}, nextSweep: now().Add(rateLimitSweepInterval)}
+	return &rateLimiter{
+		now: now, windows: map[string]*rateWindow{},
+		nextSweep: now().Add(rateLimitSweepInterval), maxWindows: maxRateWindows,
+	}
+}
+
+// sweep deletes expired windows and schedules the next periodic sweep.
+func (l *rateLimiter) sweep(now time.Time) {
+	for k, w := range l.windows {
+		if !now.Before(w.resetAt) {
+			delete(l.windows, k)
+		}
+	}
+	l.nextSweep = now.Add(rateLimitSweepInterval)
+}
+
+// makeRoom frees space for one new window when the cap is reached: expired windows go
+// first; if every window is live, the oldest tenth (at least one) is evicted so the
+// O(n log n) eviction runs at most once per maxWindows/10 new windows.
+func (l *rateLimiter) makeRoom(now time.Time) {
+	if len(l.windows) < l.maxWindows {
+		return
+	}
+	l.sweep(now)
+	if len(l.windows) < l.maxWindows {
+		return
+	}
+	keys := make([]string, 0, len(l.windows))
+	for k := range l.windows {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b string) int {
+		return l.windows[a].startedAt.Compare(l.windows[b].startedAt)
+	})
+	evict := max(1, l.maxWindows/10, len(l.windows)-l.maxWindows+1)
+	for _, k := range keys[:min(evict, len(keys))] {
+		delete(l.windows, k)
+	}
 }
 
 // hit counts a request for key. When the window already holds limit requests it is
@@ -143,16 +193,14 @@ func (l *rateLimiter) hit(key string, limit int, window time.Duration) (allowed 
 	defer l.mu.Unlock()
 	now := l.now()
 	if !now.Before(l.nextSweep) {
-		for k, w := range l.windows {
-			if !now.Before(w.resetAt) {
-				delete(l.windows, k)
-			}
-		}
-		l.nextSweep = now.Add(rateLimitSweepInterval)
+		l.sweep(now)
 	}
 	w, ok := l.windows[key]
 	if !ok || !now.Before(w.resetAt) {
-		w = &rateWindow{resetAt: now.Add(window)}
+		if !ok {
+			l.makeRoom(now)
+		}
+		w = &rateWindow{startedAt: now, resetAt: now.Add(window)}
 		l.windows[key] = w
 	}
 	if w.count >= limit {

@@ -219,7 +219,9 @@ func TestE2EPublicStatusCacheTTL(t *testing.T) {
 	if first := uptime(); first != float64(100) {
 		t.Fatalf("first = %v", first)
 	}
-	a.insertCheck(t, f.ids["healthy"], "unhealthy", time.Now().UTC())
+	// A few seconds in the past: the window ends at the database clock, which may lag
+	// this process slightly.
+	a.insertCheck(t, f.ids["healthy"], "unhealthy", time.Now().UTC().Add(-5*time.Second))
 	if cached := uptime(); cached != float64(100) {
 		t.Fatalf("cached = %v, want 100 until the TTL expires", cached)
 	}

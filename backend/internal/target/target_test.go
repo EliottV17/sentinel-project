@@ -99,3 +99,36 @@ func TestValidHardeningRejectsIPLiteralsAndEncodings(t *testing.T) {
 		}
 	}
 }
+
+func TestValidHardeningRejectsSpecialPurposeRanges(t *testing.T) {
+	for name, values := range map[string][]string{
+		"CGNAT 100.64.0.0/10":   {"http://100.64.0.0/", "http://100.64.0.1/", "http://100.100.100.200/", "http://100.127.255.255/"},
+		"IPv4 multicast":        {"http://224.0.0.1/", "http://239.255.255.250/"},
+		"IPv6 multicast":        {"http://[ff02::1]/", "http://[ff05::2]/", "http://[ff0e::1]/"},
+		"limited broadcast":     {"http://255.255.255.255/", "http://4294967295/", "http://0xffffffff/"},
+		"NAT64 64:ff9b::/96":    {"http://[64:ff9b::7f00:1]/", "http://[64:ff9b::a00:1]/", "http://[64:ff9b::808:808]/"},
+		"unique local fc00::/7": {"http://[fc00::1]/", "http://[fdff:ffff::1]/"},
+		"IPv4-mapped forms": {"http://[::ffff:100.64.0.1]/", "http://[::ffff:224.0.0.1]/",
+			"http://[::ffff:255.255.255.255]/", "http://[::ffff:10.0.0.1]/", "http://[::ffff:192.168.0.1]/"},
+	} {
+		for _, value := range values {
+			if Valid(value) {
+				t.Errorf("%s: Valid(%q) = true, want false", name, value)
+			}
+		}
+	}
+}
+
+func TestValidAcceptsAddressesNextToSpecialPurposeRanges(t *testing.T) {
+	for _, value := range []string{
+		"http://100.63.255.255/", "http://100.128.0.0/", // around CGNAT
+		"http://223.255.255.255/",      // just below IPv4 multicast
+		"http://[64:ff9b:1::808:808]/", // outside the /96 well-known prefix
+		"http://[fe00::1]/",            // outside fc00::/7 and link-local
+		"http://[::ffff:8.8.8.8]/",     // mapped public address
+	} {
+		if !Valid(value) {
+			t.Errorf("Valid(%q) = false, want true", value)
+		}
+	}
+}

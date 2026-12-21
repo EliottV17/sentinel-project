@@ -84,6 +84,11 @@ func TestValidationMessages(t *testing.T) {
 		{"int float zero fraction ok", `{"f":60.0}`, "f", []rule{isInt()}, nil},
 		{"int fraction", `{"f":60.5}`, "f", []rule{isInt()}, []string{"f must be an integer number"}},
 		{"int string", `{"f":"60"}`, "f", []rule{isInt()}, []string{"f must be an integer number"}},
+		{"int max int32 ok", `{"f":2147483647}`, "f", []rule{isInt()}, nil},
+		{"int min int32 ok", `{"f":-2147483648}`, "f", []rule{isInt()}, nil},
+		{"int above int32", `{"f":2147483648}`, "f", []rule{isInt()}, []string{"f must be an integer number"}},
+		{"int below int32", `{"f":-2147483649}`, "f", []rule{isInt()}, []string{"f must be an integer number"}},
+		{"int 1e20", `{"f":1e20}`, "f", []rule{isInt()}, []string{"f must be an integer number"}},
 		{"object ok", `{"f":{"a":1}}`, "f", []rule{isObject()}, nil},
 		{"object array", `{"f":[1]}`, "f", []rule{isObject()}, []string{"f must be an object"}},
 		{"object string", `{"f":"x"}`, "f", []rule{isObject()}, []string{"f must be an object"}},
@@ -112,6 +117,18 @@ func TestValidationValueAccessors(t *testing.T) {
 	body := bodyOf(t, `{"frequency":120,"name":"x"}`)
 	if n, ok := intValue(body, "frequency"); !ok || n != 120 {
 		t.Fatalf("intValue = %d, %v", n, ok)
+	}
+	for raw, want := range map[string]int64{
+		`{"f":2147483647}`: 2147483647, `{"f":-2147483648}`: -2147483648, `{"f":1e2}`: 100,
+	} {
+		if n, ok := intValue(bodyOf(t, raw), "f"); !ok || n != want {
+			t.Fatalf("intValue(%s) = %d, %v; want %d", raw, n, ok, want)
+		}
+	}
+	for _, raw := range []string{`{"f":2147483648}`, `{"f":-2147483649}`, `{"f":1e20}`, `{"f":-1e20}`, `{"f":1.5}`} {
+		if n, ok := intValue(bodyOf(t, raw), "f"); ok {
+			t.Fatalf("intValue(%s) = %d, ok; want rejected", raw, n)
+		}
 	}
 	if s, ok := stringValue(body, "name"); !ok || s != "x" {
 		t.Fatalf("stringValue = %q, %v", s, ok)

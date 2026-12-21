@@ -15,6 +15,13 @@ sentinel-worker/worker
 # Root-level Node.js dependencies and caches
 /node_modules/
 
+# Build, test and tooling artifacts
+coverage/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+.DS_Store
+
 # impeccable-ignore-start
 # Ephemeral output, runtime state, and per-dev overrides.
 # The **/ prefix covers .impeccable at the repo root or in a nested workspace.

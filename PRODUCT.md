@@ -23,9 +23,9 @@ web
 
 ## Operating Context
 
-- Deployed via Docker Compose on small virtual machines (e.g. AWS EC2 t3.small with Elastic IP and Caddy reverse proxy managing automated TLS).
+- Runs locally via Docker Compose (PostgreSQL, API, Go worker, and frontend).
 - Evaluated and used primarily on desktop and laptop displays during operational monitoring, maintenance, or incident response.
-- Explored live via a 1-click shared interactive demo (`demo@example.invalid`, 15-minute token, 60-minute automated database reset) and an anonymous public status page (`/status`).
+- Explored via a 1-click demo account (15-minute token, 60-minute automated reset) and an anonymous public status page (`/status`).
 
 ## Capabilities and Constraints
 
@@ -49,8 +49,7 @@ web
 
 ## Evidence on Hand
 
-- **Live Production Service:** `https://sentinel.eliottvelarde.com`
-- **Public Status Page:** `https://sentinel.eliottvelarde.com/status`
+- **Local stack:** `docker compose up -d --build`, then the dashboard at `http://localhost:5173` and the public status page at `http://localhost:5173/status`.
 - **Architectural Records:** `interview-notes/` documenting every architectural decision, operational trade-off, and implementation rationale.
 - **Automated Test Coverage:** Jest unit/e2e suites in API, Go loop and race tests in worker, Vitest in frontend.
 

@@ -13,10 +13,6 @@ sentinel-worker/worker
 .env.*
 !.env.example
 
-# Local PostgreSQL backups (scripts/backup-postgres.sh)
-/backups/
-*.sql.gz
-
 # OS files
 .DS_Store
 

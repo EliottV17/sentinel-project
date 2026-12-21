@@ -8,7 +8,7 @@ sentinel/                    # Git root
 └── sentinel-worker/         # Go — independent poller writing to the same DB
 ```
 
-No root-level package manager. The root holds the Compose files (`docker-compose.yml` for development, `docker-compose.prod.yml` for production) and the demo/status monitor manifests. All API commands run inside `sentinel-api/`.
+No root-level package manager. The root holds the local development Compose file (`docker-compose.yml`) and the demo/status monitor manifests. All API commands run inside `sentinel-api/`.
 
 ## Commands
 

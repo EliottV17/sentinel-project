@@ -1,13 +1,13 @@
 # Sentinel — uptime monitoring and public status
 
-Sentinel is an uptime-monitoring service for HTTP and HTTPS endpoints. Authenticated users manage monitors and inspect check history; a separate Go worker performs checks and records state transitions in PostgreSQL. The React dashboard presents monitoring data, while an optional public status page exposes a deliberately limited view. The monorepo contains a NestJS/TypeScript API, Go worker, React/Vite frontend, and one PostgreSQL 17 schema. It uses no message broker.
+Sentinel is an uptime-monitoring service for HTTP and HTTPS endpoints. Authenticated users manage monitors and inspect check history; a separate Go worker performs checks and records state transitions in PostgreSQL. The React dashboard presents monitoring data, while an optional public status page exposes a deliberately limited view. The monorepo contains a Go module with the REST API and the worker, a React/Vite frontend, and one PostgreSQL 17 schema. It uses no message broker.
 
 <!-- TODO: add demo video link -->
 <!-- TODO: add demo screenshots -->
 
 ## Run locally
 
-Requirements: Git, Docker Engine with the Docker Compose plugin, and `make` (on Windows, use WSL). Host-run development also needs Bun 1.4.x and Go. Run `make` to list every target.
+Requirements: Git, Docker Engine with the Docker Compose plugin, and `make` (on Windows, use WSL). Host-run development also needs Go 1.26.12 or later (for the API) and Bun 1.4.x (for the frontend). Run `make` to list every target.
 
 ```bash
 git clone https://github.com/EliottV17/sentinel-project.git
@@ -16,10 +16,10 @@ make up        # whole stack in Docker, in the background
 make logs      # follow the logs; `make down` stops everything
 ```
 
-For day-to-day work with hot reload, use two terminals instead of `make up` (run `make install` once first):
+For day-to-day work, use two terminals instead of `make up` (run `make install` once first). The frontend hot-reloads; the Go API does not, so stop and re-run `make dev-backend` after backend changes:
 
 ```bash
-make dev-backend    # terminal 1: PostgreSQL + worker containers, API on :8000
+make dev-backend    # terminal 1: PostgreSQL + worker containers, migrations + seed, Go API on :8000
 make dev-frontend   # terminal 2: Vite dev server on :5173 (proxies /api to :8000)
 ```
 
@@ -35,14 +35,14 @@ After `make up` (or `make dev-backend` + `make dev-frontend`), select **Try the 
 flowchart LR
   Browser[Browser / React dashboard]
   Frontend[React static frontend / Nginx]
-  API[NestJS REST API<br/>JWT auth and CRUD]
+  API[Go REST API<br/>JWT auth and CRUD]
   Worker[Go poller<br/>Checker strategy and registry]
   DB[(PostgreSQL 17<br/>shared schema)]
   Targets[Configured HTTP / HTTPS targets]
 
   Browser -->|localhost:8000| API
   Browser -->|localhost:5173| Frontend
-  API -->|Prisma queries| DB
+  API -->|pgx + sqlc queries| DB
   Worker -->|pgx: due monitors, results, transitions| DB
   Worker -->|bounded, SSRF-filtered requests| Targets
 ```
@@ -51,10 +51,10 @@ Compose exposes the API, frontend, and database on their local ports; the fronte
 
 | Component | Responsibility | Implementation |
 |---|---|---|
-| API | Authentication, user/monitor endpoints, health, public status | NestJS 10, TypeScript 5.7, Prisma 6; Node.js runtime and Bun package tooling |
+| API | Authentication, user/monitor endpoints, health, public status, migrations and seeding | Go 1.26, standard library `net/http`, pgx v5 with sqlc-generated queries, goose migrations, argon2id + HS256 JWT |
 | Worker | Poll due monitors, run checks, persist results and transition events | Go 1.26, pgx v5, bounded concurrent work; one registered HTTP checker |
 | Frontend | Dashboard, login/demo flow, history and status presentation | React 19, TypeScript 5.9, Vite 7, Tailwind CSS 4, TanStack Query 5, React Router 7; Nginx serves static files |
-| Database | Shared users, monitors, checks, and alerts | PostgreSQL 17; API migrations/seeding and worker reads/writes use the same schema |
+| Database | Shared users, monitors, checks, and alerts | PostgreSQL 17; one goose baseline schema in `backend/internal/database`, used by the API and the worker |
 
 ## Monitoring behavior
 
@@ -75,7 +75,7 @@ Every completed check is recorded in `check_result`, and the worker updates the 
 - The anonymous status web page is `/status`; its API endpoint is `GET /api/v1/public/status`. It lists only active, published, non-demo monitors and remains a flat array with the original `name`, `last_state`, `uptime_percentage` (legacy name), and `last_checked_at` fields plus safe `check_summary` sampling context. It omits target URLs, IDs, and owner data. The healthy-check ratio and sample metadata share the configured SQL window (`STATUS_UPTIME_WINDOW_HOURS`, default 24) and cached query-time snapshot (30 seconds by default); clients use the returned window, not an assumed 24 hours.
 - The frontend labels the ratio “Healthy checks,” shows actual sample coverage when supplied, and explicitly marks the period unavailable for legacy payloads. It classifies missing or stale data as “No data”, fresh unhealthy state as “Down”, and fresh healthy state according to the unchanged threshold (99% by default). These are presentation labels, not a monitoring guarantee.
 
-See the [public status contract](./sentinel-api/src/status/README.md) for response and classification details.
+See the [public status contract](./backend/README.md#public-status-api) for response and classification details.
 
 ## Data retention
 
@@ -84,29 +84,31 @@ The worker applies hourly retention by default: check results older than 30 days
 ## Repository map
 
 ```text
-sentinel-api/          NestJS REST API, Prisma schema/migrations, Jest tests
-backend/               Go module: checker registry, poll loop, retention, health command
+backend/               Go module: REST API (cmd/api), worker (cmd/worker), goose migrations, sqlc queries
 frontend/              React SPA, Vite, Vitest, Nginx configurations
 seed/                  Demo and public-status monitor manifests used by seeding
 compose.yaml           Local development stack
 Makefile               Development tasks (run `make` for the list)
 ```
 
-The API owns schema migrations and seed execution. The worker does not create or migrate tables. The frontend and worker do not share a background engine or message broker.
+The API binary owns schema migrations (`api migrate`) and seed execution (`api seed`). The worker does not create or migrate tables. The frontend and worker do not share a background engine or message broker.
 
 ## Development and verification
 
-Use Bun 1.4.x for package scripts, Node.js for Jest/Vitest test runners, and Go 1.26.12 or later for the worker (matching `backend/go.mod`). The root `Makefile` wraps the package-scoped commands; there is no root package manager.
+Use Go 1.26.12 or later for the backend (matching `backend/go.mod`) and Bun 1.4.x for the frontend package scripts (Vitest runs under Node.js). The root `Makefile` wraps the package-scoped commands; there is no root package manager.
 
 ```bash
-make install    # bun install (API, frontend), Prisma client, go mod download
-make lint       # frontend ESLint + typecheck, API tsc, worker go vet
-make test       # unit tests: API (Jest), frontend (Vitest), worker (go test)
-make test-e2e   # API end-to-end tests against the disposable sentinel_tests_db
+make install    # frontend bun install, backend go mod download
+make lint       # frontend ESLint + typecheck, backend gofmt + go vet (with and without the e2e tag)
+make test       # unit tests: frontend (Vitest), backend (go test)
+make test-e2e   # backend end-to-end and database integration tests against the disposable sentinel_tests_db
+make sqlc       # regenerate backend/internal/store from the SQL migrations and queries
 make clean      # stop containers, DELETE the local database volume, remove build outputs
 ```
 
-`make test-e2e` starts PostgreSQL, drops and recreates `sentinel_tests_db`, applies the migrations (`prisma migrate deploy`), seeds it, and runs the suite with `sentinel-api/test/e2e.env`, the single source of the test configuration that CI also loads. The API end-to-end suite seeds/cleans test fixtures; use a dedicated disposable test database, never development or production data. `NODE_ENV=test` makes Nest ignore dotenv files, but Prisma still loads `sentinel-api/.env` on its own, so pass the whole test configuration explicitly in the test process environment (`DATABASE_URL`, `SECRET_KEY`, `DEMO_*`, `STATUS_*`; see `sentinel-api/test/e2e.env`). The e2e suite refuses to start unless the `DATABASE_URL` database name contains `test` (for example `sentinel_tests_db`). Frontend component tests use Vitest/jsdom and mock API calls.
+`make test-e2e` starts PostgreSQL, drops and recreates `sentinel_tests_db`, applies the migrations (`api migrate`), seeds it (`api seed`), and runs `go test -tags e2e -count=1 -p 1 ./...` with `backend/e2e.env`, the single source of the test configuration that CI also loads. The end-to-end tests seed and truncate test data; use a dedicated disposable test database, never development or production data. They refuse to start unless the `DATABASE_URL` database name contains `test` (for example `sentinel_tests_db`), and the packages run one at a time (`-p 1`) because they share that database. Frontend component tests use Vitest/jsdom and mock API calls.
+
+A local database created before the Go migration (by the former Prisma migrations) does not match the new baseline schema; run `make clean` once to delete it, then start again.
 
 ## Author
 

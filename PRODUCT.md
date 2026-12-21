@@ -14,7 +14,7 @@ web
 ## Product Purpose
 
 - Provide reliable, decoupled HTTP/HTTPS uptime monitoring, persistent check history, and a lightweight public status page.
-- Act as an uncompromised full-stack engineering showcase demonstrating clean systems architecture: an independent Go polling engine with SSRF hardening, a NestJS REST API, and a shared PostgreSQL schema without unnecessary message broker complexity.
+- Act as an uncompromised full-stack engineering showcase demonstrating clean systems architecture: an independent Go polling engine with SSRF hardening, a Go REST API (net/http, sqlc + pgx) in the same module, and a shared PostgreSQL schema without unnecessary message broker complexity.
 
 ## Positioning
 

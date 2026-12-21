@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/EliottV17/sentinel-project/backend/internal/auth"
 	"github.com/EliottV17/sentinel-project/backend/internal/store"
@@ -170,6 +171,25 @@ func TestLoginAbandonedWhenRequestContextEndsBeforePasswordCheck(t *testing.T) {
 	rec = sendWithContext(context.Background(), s.Handler(), "POST", "/api/v1/auth/login",
 		`{"username":"john@example.com","password":"Password124"}`)
 	assertError(t, rec, 401, "Incorrect username or password", "Unauthorized")
+}
+
+// A request deadline (for example a timeout middleware) is a server-side failure, not a
+// client that went away: it must stay a logged 500 so slow databases remain visible.
+func TestLoginLookupDeadlineIsLoggedInternalError(t *testing.T) {
+	s := loginServer(t, func(ctx context.Context, _ string) pgx.Row {
+		return scanRow{err: fmt.Errorf("query: %w", ctx.Err())}
+	})
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	logs := captureLog(t)
+	rec := sendWithContext(ctx, s.Handler(), "POST", "/api/v1/auth/login",
+		`{"username":"john@example.com","password":"Password123"}`)
+	if rec.Code != 500 {
+		t.Fatalf("status = %d %s, want 500", rec.Code, rec.Body.String())
+	}
+	if logs.Len() == 0 {
+		t.Fatalf("deadline exceeded was not logged")
+	}
 }
 
 func TestLoginAbandonedWhenLookupFailsWithRequestContext(t *testing.T) {

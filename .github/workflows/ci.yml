@@ -6,8 +6,8 @@ on:
   pull_request:
 
 jobs:
-  api:
-    name: API (lint, typecheck, tests)
+  backend:
+    name: Backend (Go API + worker)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -26,56 +26,14 @@ jobs:
 
     defaults:
       run:
-        working-directory: sentinel-api
+        working-directory: backend
 
     steps:
       - uses: actions/checkout@v5
 
       # Single source of the test configuration, shared with `make test-e2e`.
       - name: Load test environment
-        run: grep -Ev '^[[:space:]]*(#|$)' test/e2e.env >> "$GITHUB_ENV"
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: "1.4.0"
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Generate Prisma client
-        run: bunx prisma generate
-
-      - name: Apply database migrations
-        run: bunx prisma migrate deploy
-
-      - name: Seed demo account and monitors
-        run: bun run prisma:seed
-
-      - name: Build
-        run: bun run build
-
-      - name: Build API image and verify entrypoint
-        run: |
-          docker build --tag sentinel-api-ci .
-          docker run --rm --entrypoint sh sentinel-api-ci -c 'test -f /app/dist/main.js'
-          sh test/docker-entrypoint.test.sh
-
-      - name: Unit Tests
-        run: bun run test
-
-      - name: End-to-End Tests
-        run: bun run test:e2e
-
-  worker:
-    name: Worker (build, vet, tests)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
-
-    steps:
-      - uses: actions/checkout@v5
+        run: grep -Ev '^[[:space:]]*(#|$)' e2e.env >> "$GITHUB_ENV"
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -83,14 +41,49 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
-      - name: Vet
-        run: go vet ./...
+      - name: Check formatting (gofmt)
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "gofmt: these files need formatting:"
+            echo "$unformatted"
+            exit 1
+          fi
 
-      - name: Tests
-        run: go test -v ./...
+      - name: Vet
+        run: |
+          go vet ./...
+          go vet -tags e2e ./...
+
+      # TEST_DATABASE_URL (from backend/e2e.env) also enables the migration and retention
+      # integration tests here; -p 1 keeps packages from sharing the database concurrently.
+      - name: Unit and database integration tests
+        run: go test -count=1 -p 1 ./...
+
+      - name: Apply database migrations
+        run: go run ./cmd/api migrate
+
+      - name: Seed demo account and monitors
+        run: go run ./cmd/api seed
+
+      # -p 1: the e2e packages share and truncate one database.
+      - name: End-to-end and integration tests
+        run: go test -tags e2e -count=1 -p 1 ./...
 
       - name: Build
-        run: go build ./cmd/worker/
+        run: |
+          go build ./cmd/api/
+          go build ./cmd/worker/
+
+      - name: Build images and verify the API entrypoint
+        run: |
+          docker build --target api --tag sentinel/api:ci .
+          docker build --target worker --tag sentinel/worker:ci .
+          docker run --rm --entrypoint sh sentinel/api:ci -c 'test -x /usr/local/bin/api && test -x /usr/local/bin/docker-entrypoint.sh'
+          sh docker-entrypoint_test.sh
+
+      - name: Check generated sqlc code is up to date
+        run: go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 diff
 
       - name: Run Govulncheck (Go Security Scanner)
         run: |

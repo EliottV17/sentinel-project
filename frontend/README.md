@@ -34,7 +34,7 @@ All commands run from `frontend/`:
 ```bash
 bun install                # install dependencies
 bun run dev                # Vite dev server with HMR on http://localhost:5173
-bun run build              # typecheck (tsc -b) + production build to dist/
+bun run build              # typecheck (tsc -b) + static build to dist/
 bun run test               # run unit/component tests once (Vitest)
 bun run test:watch         # Vitest watch mode
 bun run lint               # ESLint (flat config, eslint.config.js)
@@ -74,9 +74,9 @@ Tests run on **jsdom** and mock every API call via **MSW** (`src/test/mocks/hand
 
 Run with `bun run test` (CI mode) or `bun run test:watch`.
 
-## Docker / Production Serving
+## Docker Compose Serving (Nginx)
 
-The SPA is served as static files by **nginx** (`nginx.conf`) — not by the Vite dev server:
+In the local Docker Compose stack, the SPA is served as static files by **nginx** (`nginx.conf`) — not by the Vite dev server:
 
 - Multi-stage `Dockerfile`: builds with `oven/bun:1.4` (`bun install --frozen-lockfile` → `bun run build`), serves `dist/` from `nginx:alpine`.
 - `VITE_API_BASE_URL` is a build `ARG` (default `""` → same-origin `/api`).

@@ -1,81 +1,74 @@
 # AGENTS.md
 
-## Monorepo layout
+Sentinel is an uptime-monitoring service: a NestJS REST API and a Go worker share one PostgreSQL 17 database, and a React SPA presents the data. The repository targets local development only; there is no production deployment configuration.
 
-```
-sentinel/                    # Git root
-├── sentinel-api/            # TypeScript/NestJS — REST API, primary
-├── sentinel-worker/         # Go — independent poller writing to the same DB
-├── frontend/                # React/Vite SPA
-└── seed/                    # demo/status monitor manifests (demo-monitors.json, status-monitors.json)
+## Layout
+
+```text
+sentinel-project/
+├── sentinel-api/      # NestJS + Prisma (Bun tooling): REST API, owns schema migrations and seeding
+├── sentinel-worker/   # Go: sole polling engine, writes check results and alerts
+├── frontend/          # React 19 + Vite SPA (Vitest tests)
+├── seed/              # demo-monitors.json, status-monitors.json (read by the API seed and the worker)
+├── compose.yaml       # local stack: db, api, worker, frontend
+└── Makefile           # entry point for every development task
 ```
 
-No root-level package manager. The root holds the local development Compose file (`compose.yaml`) and a `Makefile` with the development tasks. All API commands run inside `sentinel-api/`.
+There is no root package manager; each app keeps its own dependencies.
 
 ## Commands
 
-From the repository root (`make help` lists all targets):
+From the repository root (`make help` lists every target):
 
 ```bash
-make up            # whole stack in Docker, background (docker compose up -d --build); make logs / make down
-make db            # only PostgreSQL (docker compose up -d --wait db)
-make dev-backend   # terminal 1: db + migrate deploy + seed + worker container, then API start:dev on :8000
-make dev-frontend  # terminal 2: Vite dev server on :5173 (bun run dev; proxies /api to :8000)
-make install       # bun install --frozen-lockfile (API, frontend), prisma generate, go mod download
-make lint          # frontend lint + typecheck, API tsc --noEmit, worker go vet
-make test          # API jest, frontend vitest, worker go test
-make test-e2e      # recreate sentinel_tests_db, migrate deploy + seed, API e2e with sentinel-api/test/e2e.env (shared with CI)
-make clean         # docker compose down -v (deletes the DB volume) + remove dist/coverage
+make dev-backend    # terminal 1: db + migrations + seed, worker container in background, API with hot reload on :8000
+make dev-frontend   # terminal 2: Vite with hot reload on :5173, proxies /api to :8000
+make up             # whole stack in Docker, in the background (make logs / make down)
+make db             # PostgreSQL only, on :5432
+make install        # dependencies for API, frontend and worker + Prisma client
+make lint           # frontend ESLint + tsc, API tsc --noEmit, worker go vet
+make test           # API Jest, frontend Vitest, worker go test
+make test-e2e       # API end-to-end suite against the disposable sentinel_tests_db
+make clean          # down -v (DELETES the local database volume) + remove dist/coverage
 ```
 
-Underlying commands, from `sentinel-api/`:
+Package-level commands, when a single app is enough:
 
 ```bash
-bun install                  # install deps
-bunx prisma generate         # generate Prisma client
-bun run start:dev            # dev server (REST API; checking runs in the Go worker)
+# sentinel-api/
+bun run start:dev | build | test | test:e2e
+bunx prisma generate | migrate deploy | migrate dev --name <change>
 
-bun run build                # build TypeScript
-bun run test                 # unit tests (Jest)
-bun run test:e2e             # end-to-end tests (Supertest + Jest)
-```
+# frontend/
+bun run dev | build | lint | typecheck | test
 
-From `sentinel-worker/`:
-
-```bash
-go build ./cmd/worker/       # build
-DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/sentinel_db go run ./cmd/worker/
+# sentinel-worker/
+go build ./cmd/worker/ && go test -count=1 ./...
 ```
 
 ## Environment
 
-For a host-run API, copy `env.template` to `.env` inside `sentinel-api/`:
+- `make dev-backend`, `make up` and `make test-e2e` need no dotenv file: development values live in the `Makefile` (`DEV_ENV`) and `compose.yaml`, test values in `sentinel-api/test/e2e.env`.
+- The root `.env.example` lists optional overrides for `compose.yaml`.
+- Only when running `bun run start:dev` directly, copy `sentinel-api/env.template` to `sentinel-api/.env`.
+- Local demo account (seeded): `demo@sentinel.dev` / `DemoPassword123!`, used by the "Try the demo" button.
 
-```
-DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/sentinel_db
-SECRET_KEY=...
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=30
-CORS_ORIGINS=http://localhost:5173
-PORT=8000
-```
+## Tests
 
-## Test prerequisites
-
-- Run the API e2e suite with `make test-e2e`: it drops and recreates `sentinel_tests_db` on every run (Compose only creates `sentinel_db`), applies the migrations (`prisma migrate deploy`), seeds, and runs `bun run test:e2e` with `sentinel-api/test/e2e.env`, the single source of the e2e configuration that CI also loads. The suite seeds and cleans fixtures, so it must use that disposable database, never development or production data.
-- `NODE_ENV=test` makes Nest ignore dotenv files, but Prisma still loads `sentinel-api/.env` on import. Always pass test configuration (`DATABASE_URL`, `SECRET_KEY`, ...) explicitly in the test process environment, as CI does (`DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/sentinel_tests_db`); otherwise a host-run `bun run test:e2e` hits the development database.
-- Schema changes go through Prisma migrations in `sentinel-api/prisma/migrations/`.
+- Unit tests run without a database: `make test`.
+- E2E: always use `make test-e2e`. It drops and recreates `sentinel_tests_db`, applies the migrations, seeds, and runs the suite with `sentinel-api/test/e2e.env`, the single source of test configuration that CI also loads.
+- Prisma loads `sentinel-api/.env` on its own (Nest ignores dotenv under `NODE_ENV=test`), so a bare `bun run test:e2e` could reach the development database. A Jest `globalSetup` guard (`sentinel-api/test/e2e-database-guard.ts`) refuses any `DATABASE_URL` whose database name does not contain `test`.
+- The frontend date-label test depends on locale; `make test` runs Vitest with `LANG=C.UTF-8`.
 
 ## Architecture
 
-- **Checker registry (Go worker)**: The strategy + registry pattern for checkers lives in `sentinel-worker/internal/checker/` — a `Checker` interface (`checker.go`), an HTTP implementation (`http.go`), and a type-name registry (`registry.go` with `Register`/`Get`) wired up in `cmd/worker/main.go`. The old `app/core/checkers` Python module was deleted; the API has no checker registry, so new check types are added in Go only.
-- **State machine**: Alerts fire **only on transitions** (healthy→unhealthy = "down", unhealthy→healthy = "recovery"). Every check writes a `check_result` row; `alert` rows only on state changes.
-- **Single engine, one schema**: since `remove-api-apscheduler` the Go worker is the sole polling engine — it polls every 2 s for monitors that are *due* by `frequency` (seconds), checks all `state = "Active"` monitors, and is the only writer of `check_result` + `alert` and `monitor.last_state`. The API is REST-only. If the worker is not running, nothing is checked.
-- **DB access**: the API uses Prisma (it owns migrations and seeding); the worker uses pgx and never migrates tables.
+- **Worker is the only checker.** Every ~2 s it loads `Active` monitors that are due by `frequency` (seconds), runs the checker, inserts a `check_result` row, updates `monitor.last_state`/`last_checked_at`, and inserts an `alert` only on state transitions (healthy→unhealthy = `down`, unhealthy→healthy = `recovery`). If the worker is not running, nothing is checked. The API is REST-only.
+- **Checker strategy + registry** in `sentinel-worker/internal/checker/`: `Checker` interface (`checker.go`), HTTP implementation with SSRF protection (`http.go`, `ssrf.go`), type-name registry (`registry.go`) wired in `cmd/worker/main.go`. New check types are added in Go only.
+- **One schema.** The API owns it through Prisma (`sentinel-api/prisma/schema.prisma`, migrations in `prisma/migrations/`); the worker uses pgx and never migrates. Schema changes are new Prisma migrations, never manual SQL.
+- **Demo account** is limited (3 monitors, 60 s minimum interval) and reset by the worker every 60 minutes from `seed/demo-monitors.json`.
 
-## sentinel-worker (Go)
+## Gotchas
 
-Functional (not a stub). `cmd/worker/main.go` loads config, connects via pgx pool, registers the http checker, and runs the loop in `internal/worker/loop.go`: every 2 s it fetches Active monitors whose `last_checked_at + frequency` has passed, runs the checker, inserts `check_result`, updates `monitor`, and inserts `alert` on transition. It is the sole polling engine and is required — the API performs no checks.
-
-Gotchas:
-- `Dockerfile` is a multi-stage build (`golang:1.26.10-alpine` → `alpine:3.20`) with `CGO_ENABLED=0`; keep the builder tag in step with the `go` line in `go.mod`.
+- `sentinel-worker/Dockerfile` builds with `golang:1.26.10-alpine` (then `alpine:3.20`, `CGO_ENABLED=0`); keep the tag in step with the `go` line in `go.mod`.
+- `sentinel-api/tsconfig.build.json` keeps `tsBuildInfoFile` inside `dist/`; moving it elsewhere makes `start:dev` fail with "Cannot find module dist/main" after Nest deletes `dist`.
+- `sentinel-api/Dockerfile` sets `NODE_ENV=production`, so the Docker API (`make up`) uses production-mode CORS and dotenv handling; the host-run API (`make dev-backend`) does not.

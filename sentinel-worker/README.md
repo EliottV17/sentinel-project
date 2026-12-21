@@ -61,4 +61,4 @@ docker build -t sentinel-worker ./sentinel-worker
 
 ## Gotchas
 
-- **Schema dependency:** Requires the database schema created by `sentinel-api` (`bunx prisma db push`) — the worker does not create or migrate tables.
+- **Schema dependency:** Requires the database schema created by `sentinel-api` (`bunx prisma migrate deploy`, run by `make dev-backend` and the API container entrypoint) — the worker does not create or migrate tables.

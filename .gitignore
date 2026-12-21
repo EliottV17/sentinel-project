@@ -1,47 +1,31 @@
-# Local Pi runtime state
-.atl/
-.pi/
-.codegraph/
+# Dependencies and build output
+node_modules/
+dist/
+dist-ssr/
+coverage/
+*.tsbuildinfo
+*.log
+*.local
 sentinel-worker/worker
 
-# Environment files
+# Environment files: only the committed templates are tracked
 .env
-.env.local
-.env.*.local
+.env.*
 !.env.example
+
+# Local PostgreSQL backups (scripts/backup-postgres.sh)
 /backups/
 *.sql.gz
 
-# Root-level Node.js dependencies and caches
-/node_modules/
-
-# Build, test and tooling artifacts
-coverage/
-*.tsbuildinfo
-__pycache__/
-*.pyc
+# OS files
 .DS_Store
 
-# impeccable-ignore-start
-# Ephemeral output, runtime state, and per-dev overrides.
-# The **/ prefix covers .impeccable at the repo root or in a nested workspace.
-# Shared artifacts stay tracked: config.json, live/config.json,
-# design.json, surfaces/*.md, critique/*.md.
-**/.impeccable/config.local.json
-**/.impeccable/hook.cache.json
-**/.impeccable/hook.pending.json
-**/.impeccable/*.png
-**/.impeccable/review/
-**/.impeccable/questions/
-**/.impeccable/live/server.json
-**/.impeccable/live/sessions/
-**/.impeccable/live/previews/
-**/.impeccable/live/annotations/
-**/.impeccable/live/cache/
-**/.impeccable/live/manual-edit-apply-transaction.json
-**/.impeccable/live/manual-edit-events.jsonl
-**/.impeccable/live/manual-edit-evidence/
-**/.impeccable/live/pending-manual-edits.json
-**/.impeccable/live/deferred-svelte-component-accepts.json
-**/.impeccable/live/*.png
-# impeccable-ignore-end
+# Local agent and tool state
+.atl/
+.pi/
+.codegraph/
+
+# Impeccable: track shared design artifacts only
+.impeccable/*
+!.impeccable/config.json
+!.impeccable/design.json

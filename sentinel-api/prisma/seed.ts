@@ -10,12 +10,12 @@ async function main() {
   if (!email || !password) {
     throw new Error('DEMO_USER_EMAIL and DEMO_USER_PASSWORD must be configured');
   }
-  const path = resolve(process.env.DEMO_MONITORS_MANIFEST_PATH ?? '../demo-monitors.json');
+  const path = resolve(process.env.DEMO_MONITORS_MANIFEST_PATH ?? '../seed/demo-monitors.json');
   const monitors = JSON.parse(await readFile(path, 'utf8'));
   const prisma = new PrismaClient();
   try {
     if (process.env.STATUS_OWNER_EMAIL) {
-      const statusPath = resolve(process.env.STATUS_MONITORS_MANIFEST_PATH ?? '../status-monitors.json');
+      const statusPath = resolve(process.env.STATUS_MONITORS_MANIFEST_PATH ?? '../seed/status-monitors.json');
       const statusMonitors = JSON.parse(await readFile(statusPath, 'utf8'));
       await new StatusSeed(prisma).seed(statusMonitors);
     } else {

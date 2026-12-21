@@ -43,8 +43,8 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - ./demo-monitors.json:/app/demo-monitors.json:ro
-      - ./status-monitors.json:/app/status-monitors.json:ro
+      - ./seed/demo-monitors.json:/app/demo-monitors.json:ro
+      - ./seed/status-monitors.json:/app/status-monitors.json:ro
     healthcheck:
       test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:8000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
@@ -67,7 +67,7 @@ services:
       DEMO_RESET_INTERVAL_MINUTES: ${DEMO_RESET_INTERVAL_MINUTES:-60}
       DEMO_MONITORS_MANIFEST_PATH: ${DEMO_MONITORS_MANIFEST_PATH:-/app/demo-monitors.json}
     volumes:
-      - ./demo-monitors.json:/app/demo-monitors.json:ro
+      - ./seed/demo-monitors.json:/app/demo-monitors.json:ro
 
   frontend:
     build:

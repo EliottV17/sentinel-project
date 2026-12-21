@@ -5,18 +5,33 @@
 ```
 sentinel/                    # Git root
 ├── sentinel-api/            # TypeScript/NestJS — REST API, primary
-└── sentinel-worker/         # Go — independent poller writing to the same DB
+├── sentinel-worker/         # Go — independent poller writing to the same DB
+├── frontend/                # React/Vite SPA
+└── seed/                    # demo/status monitor manifests (demo-monitors.json, status-monitors.json)
 ```
 
-No root-level package manager. The root holds the local development Compose file (`docker-compose.yml`) and the demo/status monitor manifests. All API commands run inside `sentinel-api/`.
+No root-level package manager. The root holds the local development Compose file (`compose.yaml`) and a `Makefile` with the development tasks. All API commands run inside `sentinel-api/`.
 
 ## Commands
 
-From `sentinel-api/`:
+From the repository root (`make help` lists all targets):
+
+```bash
+make up            # whole stack in Docker, background (docker compose up -d --build); make logs / make down
+make db            # only PostgreSQL (docker compose up -d --wait db)
+make dev-backend   # terminal 1: db + migrate deploy + seed + worker container, then API start:dev on :8000
+make dev-frontend  # terminal 2: Vite dev server on :5173 (bun run dev; proxies /api to :8000)
+make install       # bun install --frozen-lockfile (API, frontend), prisma generate, go mod download
+make lint          # frontend lint + typecheck, API tsc --noEmit, worker go vet
+make test          # API jest, frontend vitest, worker go test
+make test-e2e      # API e2e against sentinel_tests_db with the CI env
+make clean         # docker compose down -v (deletes the DB volume) + remove dist/coverage
+```
+
+Underlying commands, from `sentinel-api/`:
 
 ```bash
 bun install                  # install deps
-docker compose up -d db      # start only PostgreSQL 17 (`up -d --build` starts the full stack)
 bunx prisma generate         # generate Prisma client
 bun run start:dev            # dev server (REST API; checking runs in the Go worker)
 
@@ -47,7 +62,7 @@ PORT=8000
 
 ## Test prerequisites
 
-- `docker compose up` only creates `sentinel_db`. The API e2e suite (`bun run test:e2e`, Jest + Supertest) seeds and cleans fixtures, so point it at a separate disposable database, never development or production data.
+- Run the API e2e suite with `make test-e2e`: it creates `sentinel_tests_db` if missing (Compose only creates `sentinel_db`), pushes the schema, seeds, and runs `bun run test:e2e` with the CI env. The suite seeds and cleans fixtures, so it must use that disposable database, never development or production data.
 - `NODE_ENV=test` makes Nest ignore dotenv files, but Prisma still loads `sentinel-api/.env` on import. Always pass test configuration (`DATABASE_URL`, `SECRET_KEY`, ...) explicitly in the test process environment, as CI does (`DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/sentinel_tests_db`); otherwise a host-run `bun run test:e2e` hits the development database.
 - Schema changes go through Prisma migrations in `sentinel-api/prisma/migrations/`.
 
@@ -63,4 +78,4 @@ PORT=8000
 Functional (not a stub). `cmd/worker/main.go` loads config, connects via pgx pool, registers the http checker, and runs the loop in `internal/worker/loop.go`: every 2 s it fetches Active monitors whose `last_checked_at + frequency` has passed, runs the checker, inserts `check_result`, updates `monitor`, and inserts `alert` on transition. It is the sole polling engine and is required — the API performs no checks.
 
 Gotchas:
-- `Dockerfile` is a multi-stage build (`golang:1.25-alpine` → `alpine:3.20`) with `CGO_ENABLED=0`.
+- `Dockerfile` is a multi-stage build (`golang:1.26.10-alpine` → `alpine:3.20`) with `CGO_ENABLED=0`; keep the builder tag in step with the `go` line in `go.mod`.

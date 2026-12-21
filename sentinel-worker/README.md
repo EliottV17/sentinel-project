@@ -47,10 +47,10 @@ Without `DATABASE_URL`, it defaults to `postgres://postgres:postgres@127.0.0.1:5
 
 ## Docker
 
-From the repository root, build and run the full stack:
+From the repository root, build and run the full stack (`compose.yaml`):
 
 ```bash
-docker compose up -d --build
+make up    # docker compose up -d --build
 ```
 
 Or build the worker standalone from the repo root:

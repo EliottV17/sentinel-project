@@ -80,7 +80,7 @@ func resetDemoAccount(ctx context.Context, db demoResetDB, email, manifestPath s
 	dbCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if manifestPath == "" {
-		manifestPath = "../demo-monitors.json"
+		manifestPath = "../seed/demo-monitors.json"
 	}
 	data, err := os.ReadFile(manifestPath)
 	if err != nil {

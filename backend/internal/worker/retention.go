@@ -73,7 +73,8 @@ func cleanRetentionTable(ctx context.Context, exec retentionExecer, table retent
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		cutoff := now().Add(-time.Duration(table.days) * 24 * time.Hour)
+		// created_at holds UTC wall time; pgx sends the wall clock of the value's own zone.
+		cutoff := now().UTC().Add(-time.Duration(table.days) * 24 * time.Hour)
 		dbCtx, cancel := context.WithTimeout(ctx, cfg.DBTimeout)
 		tag, err := exec.Exec(dbCtx, query, cutoff, cfg.BatchSize)
 		cancel()

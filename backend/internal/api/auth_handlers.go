@@ -60,12 +60,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.writeToken(w, r, user.Email, user.IsDemo, ttl)
 }
 
-// writeRequestError answers a failure of work done for r. When r's context ended (the
-// client went away or its deadline passed) and err comes from that, the request was
-// abandoned, not failed: 503 "Request cancelled", not logged. Anything else is the
-// logged generic 500.
+// writeRequestError answers a failure of work done for r. When the client went away
+// (r's context was cancelled) and err comes from that, the request was abandoned, not
+// failed: 503 "Request cancelled", not logged. A passed deadline is a server-side
+// timeout (slow database, saturated hashing) and, like anything else, the logged 500.
 func writeRequestError(w http.ResponseWriter, r *http.Request, err error) {
-	if ctxErr := r.Context().Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+	if errors.Is(r.Context().Err(), context.Canceled) && errors.Is(err, context.Canceled) {
 		writeError(w, http.StatusServiceUnavailable, "Request cancelled")
 		return
 	}

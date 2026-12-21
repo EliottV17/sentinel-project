@@ -27,10 +27,13 @@ var blockedPrefixes = []string{"127.", "10.", "192.168.", "169.254.", "0."}
 // domainToASCII follows the WHATWG URL "domain to ASCII" step (UTS #46, non-transitional,
 // no STD3 or hyphen checks), so full-width or otherwise mapped characters become the ASCII
 // name Node would see (for example "ｌｏｃａｌｈｏｓｔ" → "localhost", "127。0。0。1" → "127.0.0.1").
+// MapForLookup also enables label validation, so hyphen checks are switched back off
+// afterwards (CDN-style labels such as "r3---sn-abc" are valid hosts for WHATWG).
 var domainToASCII = idna.New(
 	idna.MapForLookup(),
 	idna.Transitional(false),
 	idna.StrictDomainName(false),
+	idna.CheckHyphens(false),
 	idna.BidiRule(),
 )
 

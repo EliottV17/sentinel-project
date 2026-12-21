@@ -23,7 +23,11 @@ func TestValidRejectsHostnamesThatIDNAMapToBlockedNames(t *testing.T) {
 }
 
 func TestValidAcceptsInternationalizedPublicHostnames(t *testing.T) {
-	for _, raw := range []string{"https://münchen.de/", "https://bücher.example/path", "https://ＥＸＡＭＰＬＥ.com/"} {
+	for _, raw := range []string{
+		"https://münchen.de/", "https://bücher.example/path", "https://ＥＸＡＭＰＬＥ.com/",
+		// WHATWG uses CheckHyphens=false: CDN-style labels must stay accepted.
+		"https://r3---sn-abc.example.com/", "https://-edge.example.com/", "https://edge-.example.com/",
+	} {
 		if !Valid(raw) {
 			t.Errorf("Valid(%q) = false, want true", raw)
 		}

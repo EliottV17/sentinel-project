@@ -11,7 +11,7 @@ El motor de ejecución y polling pesado es ejecutado de manera concurrente por `
 
 ## Configuración de Entorno
 
-Crear o copiar el archivo `.env` basado en `.env.example` o `env.template`:
+Crear el archivo `.env` a partir de `env.template`:
 
 ```bash
 cp env.template .env

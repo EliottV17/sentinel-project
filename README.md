@@ -6,9 +6,11 @@ Sentinel is an uptime-monitoring service for HTTP and HTTPS endpoints. Authentic
 - **Public status:** <https://sentinel.eliottvelarde.com/status>
 - **Production deployment and operations:** [DEPLOY.md](./DEPLOY.md)
 
+> The live demo is currently offline while the app is being reworked. The links above and the section below describe the demo once it is back online; until then, run the app locally with Docker Compose.
+
 ## Try the live demo
 
-Select **Probar demo** (“Try demo”) on the login page to sign in without typing credentials. For manual sign-in, use exactly:
+When the demo is online, select **Probar demo** (“Try demo”) on the login page to sign in without typing credentials. For manual sign-in, use exactly:
 
 - Email: `demo@example.invalid`
 - Password: `demo_password_publica_123`
@@ -129,7 +131,7 @@ go test -count=1 ./...
 go build ./cmd/worker/
 ```
 
-The API end-to-end suite uses PostgreSQL and seeds/cleans test fixtures; provide a dedicated disposable test database, never development or production data. `NODE_ENV=test` makes Nest ignore dotenv files, so provide test configuration explicitly in the test process. Frontend component tests use Vitest/jsdom and mock API calls. Do not run `scripts/clean.py` or the historical stress seed against a database with user data.
+The API end-to-end suite uses PostgreSQL and seeds/cleans test fixtures; provide a dedicated disposable test database, never development or production data. `NODE_ENV=test` makes Nest ignore dotenv files, but Prisma still loads `sentinel-api/.env` on its own, so pass the whole test configuration explicitly in the test process environment (`DATABASE_URL`, `SECRET_KEY`, `DEMO_*`, `STATUS_*`; see the `env` block of `.github/workflows/ci.yml`). The e2e suite refuses to start unless the `DATABASE_URL` database name contains `test` (for example `sentinel_tests_db`). Frontend component tests use Vitest/jsdom and mock API calls.
 
 ## Author
 

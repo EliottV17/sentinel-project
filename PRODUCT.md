@@ -51,7 +51,6 @@ web
 
 - **Live Production Service:** `https://sentinel.eliottvelarde.com`
 - **Public Status Page:** `https://sentinel.eliottvelarde.com/status`
-- **Empirical Benchmarks:** `docs/load-test.md` documenting worker capacity, memory characteristics, and measurement boundaries.
 - **Architectural Records:** `interview-notes/` documenting every architectural decision, operational trade-off, and implementation rationale.
 - **Automated Test Coverage:** Jest unit/e2e suites in API, Go loop and race tests in worker, Vitest in frontend.
 

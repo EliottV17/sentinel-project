@@ -18,7 +18,11 @@ services:
       retries: 10
 
   # Go API (backend/cmd/api). The image runs `api migrate` and `api seed` before
-  # serving, and sets APP_ENV=production (explicit CORS origins, non-default secret).
+  # serving, and sets APP_ENV=production: CORS_ORIGINS must list explicit origins and
+  # SECRET_KEY must not be empty or a known placeholder (default-secret-key,
+  # change-me-secret-key-sentinel, change-me-to-a-random-secret). The local default
+  # `change-me` below is accepted so `make up` works without a .env; override it anywhere
+  # the stack is reachable by others.
   api:
     build:
       context: ./backend

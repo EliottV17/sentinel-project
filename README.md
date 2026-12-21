@@ -52,7 +52,7 @@ Compose exposes the API, frontend, and database on their local ports; the fronte
 | Component | Responsibility | Implementation |
 |---|---|---|
 | API | Authentication, user/monitor endpoints, health, public status | NestJS 10, TypeScript 5.7, Prisma 6; Node.js runtime and Bun package tooling |
-| Worker | Poll due monitors, run checks, persist results and transition events | Go 1.25, pgx v5, bounded concurrent work; one registered HTTP checker |
+| Worker | Poll due monitors, run checks, persist results and transition events | Go 1.26, pgx v5, bounded concurrent work; one registered HTTP checker |
 | Frontend | Dashboard, login/demo flow, history and status presentation | React 19, TypeScript 5.9, Vite 7, Tailwind CSS 4, TanStack Query 5, React Router 7; Nginx serves static files |
 | Database | Shared users, monitors, checks, and alerts | PostgreSQL 17; API migrations/seeding and worker reads/writes use the same schema |
 
@@ -96,7 +96,7 @@ The API owns schema migrations and seed execution. The worker does not create or
 
 ## Development and verification
 
-Use Bun 1.4.x for package scripts, Node.js for Jest/Vitest test runners, and Go 1.25 or later for the worker. The root `Makefile` wraps the package-scoped commands; there is no root package manager.
+Use Bun 1.4.x for package scripts, Node.js for Jest/Vitest test runners, and Go 1.26.10 or later for the worker (matching `sentinel-worker/go.mod`). The root `Makefile` wraps the package-scoped commands; there is no root package manager.
 
 ```bash
 make install    # bun install (API, frontend), Prisma client, go mod download

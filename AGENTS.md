@@ -69,6 +69,6 @@ go build ./cmd/worker/ && go test -count=1 ./...
 
 ## Gotchas
 
-- `sentinel-worker/Dockerfile` builds with `golang:1.26.10-alpine` (then `alpine:3.20`, `CGO_ENABLED=0`); keep the tag in step with the `go` line in `go.mod`.
+- `sentinel-worker/Dockerfile` builds with `golang:1.26.12-alpine` (then `alpine:3.20`, `CGO_ENABLED=0`); keep the tag in step with the `go` line in `go.mod`.
 - `sentinel-api/tsconfig.build.json` keeps `tsBuildInfoFile` inside `dist/`; moving it elsewhere makes `start:dev` fail with "Cannot find module dist/main" after Nest deletes `dist`.
 - `sentinel-api/Dockerfile` sets `NODE_ENV=production`, so the Docker API (`make up`) uses production-mode CORS and dotenv handling; the host-run API (`make dev-backend`) does not.

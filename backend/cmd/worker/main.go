@@ -9,11 +9,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/EliottV17/sentinel-worker/internal/checker"
-	"github.com/EliottV17/sentinel-worker/internal/config"
-	"github.com/EliottV17/sentinel-worker/internal/db"
-	"github.com/EliottV17/sentinel-worker/internal/health"
-	"github.com/EliottV17/sentinel-worker/internal/worker"
+	"github.com/EliottV17/sentinel-project/backend/internal/checker"
+	"github.com/EliottV17/sentinel-project/backend/internal/config"
+	"github.com/EliottV17/sentinel-project/backend/internal/db"
+	"github.com/EliottV17/sentinel-project/backend/internal/health"
+	"github.com/EliottV17/sentinel-project/backend/internal/worker"
 )
 
 func main() {

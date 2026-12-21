@@ -10,7 +10,7 @@ SHELL := /bin/sh
 COMPOSE := docker compose
 API_DIR := sentinel-api
 FRONTEND_DIR := frontend
-WORKER_DIR := sentinel-worker
+WORKER_DIR := backend
 
 # Development settings for host-run `make dev-backend` (match compose.yaml defaults).
 DEV_ENV := \
@@ -35,7 +35,9 @@ TEST_DB_NAME := sentinel_tests_db
 TEST_ENV_FILE := ./test/e2e.env
 LOAD_TEST_ENV := set -a && . $(TEST_ENV_FILE) && set +a
 
-.PHONY: help up down logs db dev-backend dev-frontend install test test-e2e lint clean
+SQLC := go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+
+.PHONY: help up down logs db dev-backend dev-frontend install test test-e2e lint sqlc clean
 
 help: ## Show this help
 	@echo "Usage: make <target>"
@@ -87,6 +89,9 @@ lint: ## Lint and typecheck (frontend ESLint + tsc, API tsc, worker go vet)
 	cd $(FRONTEND_DIR) && bun run lint && bun run typecheck
 	cd $(API_DIR) && bunx tsc --noEmit
 	cd $(WORKER_DIR) && go vet ./...
+
+sqlc: ## Regenerate backend/internal/store from the SQL migrations and queries (needs a C compiler)
+	cd $(WORKER_DIR) && $(SQLC) generate
 
 clean: ## Stop containers and DELETE the local database volume; remove build and coverage outputs
 	$(COMPOSE) down -v

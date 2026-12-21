@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/EliottV17/sentinel-worker/internal/health"
+	"github.com/EliottV17/sentinel-project/backend/internal/health"
 )
 
 func TestPollCycleAdvancesHeartbeatOnlyAfterSuccessfulProgress(t *testing.T) {

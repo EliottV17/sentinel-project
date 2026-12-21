@@ -10,8 +10,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/EliottV17/sentinel-worker/internal/checker"
-	"github.com/EliottV17/sentinel-worker/internal/health"
+	"github.com/EliottV17/sentinel-project/backend/internal/checker"
+	"github.com/EliottV17/sentinel-project/backend/internal/health"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"

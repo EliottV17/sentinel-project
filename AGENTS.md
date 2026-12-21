@@ -7,7 +7,7 @@ Sentinel is an uptime-monitoring service: a NestJS REST API and a Go worker shar
 ```text
 sentinel-project/
 ├── sentinel-api/      # NestJS + Prisma (Bun tooling): REST API, owns schema migrations and seeding
-├── sentinel-worker/   # Go: sole polling engine, writes check results and alerts
+├── backend/           # Go module: worker (sole polling engine) and, in progress, the API
 ├── frontend/          # React 19 + Vite SPA (Vitest tests)
 ├── seed/              # demo-monitors.json, status-monitors.json (read by the API seed and the worker)
 ├── compose.yaml       # local stack: db, api, worker, frontend
@@ -42,7 +42,7 @@ bunx prisma generate | migrate deploy | migrate dev --name <change>
 # frontend/
 bun run dev | build | lint | typecheck | test
 
-# sentinel-worker/
+# backend/
 go build ./cmd/worker/ && go test -count=1 ./...
 ```
 
@@ -63,12 +63,12 @@ go build ./cmd/worker/ && go test -count=1 ./...
 ## Architecture
 
 - **Worker is the only checker.** Every ~2 s it loads `Active` monitors that are due by `frequency` (seconds), runs the checker, inserts a `check_result` row, updates `monitor.last_state`/`last_checked_at`, and inserts an `alert` only on state transitions (healthy→unhealthy = `down`, unhealthy→healthy = `recovery`). If the worker is not running, nothing is checked. The API is REST-only.
-- **Checker strategy + registry** in `sentinel-worker/internal/checker/`: `Checker` interface (`checker.go`), HTTP implementation with SSRF protection (`http.go`, `ssrf.go`), type-name registry (`registry.go`) wired in `cmd/worker/main.go`. New check types are added in Go only.
+- **Checker strategy + registry** in `backend/internal/checker/`: `Checker` interface (`checker.go`), HTTP implementation with SSRF protection (`http.go`, `ssrf.go`), type-name registry (`registry.go`) wired in `cmd/worker/main.go`. New check types are added in Go only.
 - **One schema.** The API owns it through Prisma (`sentinel-api/prisma/schema.prisma`, migrations in `prisma/migrations/`); the worker uses pgx and never migrates. Schema changes are new Prisma migrations, never manual SQL.
 - **Demo account** is limited (3 monitors, 60 s minimum interval) and reset by the worker every 60 minutes from `seed/demo-monitors.json`.
 
 ## Gotchas
 
-- `sentinel-worker/Dockerfile` builds with `golang:1.26.12-alpine` (then `alpine:3.20`, `CGO_ENABLED=0`); keep the tag in step with the `go` line in `go.mod`.
+- `backend/Dockerfile` builds with `golang:1.26.12-alpine` (then `alpine:3.20`, `CGO_ENABLED=0`); keep the tag in step with the `go` line in `go.mod`.
 - `sentinel-api/tsconfig.build.json` keeps `tsBuildInfoFile` inside `dist/`; moving it elsewhere makes `start:dev` fail with "Cannot find module dist/main" after Nest deletes `dist`.
 - `sentinel-api/Dockerfile` sets `NODE_ENV=production`, so the Docker API (`make up`) uses production-mode CORS and dotenv handling; the host-run API (`make dev-backend`) does not.

@@ -6,7 +6,8 @@ coverage/
 *.tsbuildinfo
 *.log
 *.local
-sentinel-worker/worker
+backend/worker
+backend/api
 
 # Environment files: only the committed templates are tracked
 .env

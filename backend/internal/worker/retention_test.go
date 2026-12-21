@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/EliottV17/sentinel-project/backend/internal/database"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -166,23 +168,23 @@ func TestRetentionPostgresIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	fixture := `
-		CREATE TABLE users (id INTEGER PRIMARY KEY, is_demo BOOLEAN NOT NULL);
-		CREATE TABLE monitor (id INTEGER PRIMARY KEY, name TEXT NOT NULL, last_state TEXT, last_checked_at TIMESTAMP, state TEXT NOT NULL, is_public BOOLEAN NOT NULL, user_id INTEGER NOT NULL);
-		CREATE TABLE check_result (id SERIAL PRIMARY KEY, monitor_id INTEGER NOT NULL, state TEXT NOT NULL, created_at TIMESTAMP NOT NULL);
-		CREATE TABLE alert (id SERIAL PRIMARY KEY, monitor_id INTEGER NOT NULL, created_at TIMESTAMP NOT NULL);
-	`
-	if _, err := pool.Exec(ctx, fixture); err != nil {
-		t.Fatal(err)
-	}
-	migration, err := os.ReadFile("../../../sentinel-api/prisma/migrations/20261003000000_retention_indexes/migration.sql")
+	// The isolated schema gets the real schema (tables and retention indexes) from the
+	// embedded goose migrations, the single schema source.
+	migrateURL, err := url.Parse(databaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, string(migration)); err != nil {
+	query := migrateURL.Query()
+	query.Set("search_path", schema)
+	migrateURL.RawQuery = query.Encode()
+	if err := database.Migrate(ctx, migrateURL.String()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO users VALUES (1, false); INSERT INTO monitor VALUES (1, 'uptime', 'healthy', NOW(), 'Active', true, 1)`); err != nil {
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO users (id, name, last_name, username, email, password, created_at, updated_at, is_active, is_demo)
+		VALUES (1, 'Retention', 'Test', 'retention', 'retention@example.com', 'x', NOW(), NOW(), true, false);
+		INSERT INTO monitor (id, name, target, frequency, state, created_at, check_type, last_state, last_checked_at, consecutive_failures, user_id, is_public)
+		VALUES (1, 'uptime', 'https://example.com', 60, 'Active', NOW(), 'http', 'healthy', NOW(), 0, 1, true)`); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -205,12 +207,12 @@ func TestRetentionPostgresIntegration(t *testing.T) {
 	}
 	for i := 0; i < 14; i++ {
 		created := alertCutoff.Add(-time.Duration(i+1) * time.Hour)
-		if _, err := pool.Exec(ctx, `INSERT INTO alert (monitor_id,created_at) VALUES (1,$1)`, created); err != nil {
+		if _, err := pool.Exec(ctx, `INSERT INTO alert (monitor_id,alert_type,message,created_at) VALUES (1,'down','down',$1)`, created); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, created := range []time.Time{alertCutoff, now} {
-		if _, err := pool.Exec(ctx, `INSERT INTO alert (monitor_id,created_at) VALUES (1,$1)`, created); err != nil {
+		if _, err := pool.Exec(ctx, `INSERT INTO alert (monitor_id,alert_type,message,created_at) VALUES (1,'down','down',$1)`, created); err != nil {
 			t.Fatal(err)
 		}
 	}

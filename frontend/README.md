@@ -1,6 +1,6 @@
 # Sentinel Frontend
 
-React SPA dashboard for the Sentinel uptime monitoring engine. It talks exclusively to the [sentinel-api](../sentinel-api/README.md) REST backend: all monitoring work (checks, state transitions, alerts) is executed by the [sentinel-worker](../backend/README.md) in Go — this package only renders state and issues CRUD calls.
+React SPA dashboard for the Sentinel uptime monitoring engine. It talks exclusively to the Go [REST API](../backend/README.md#api) in `backend/`: all monitoring work (checks, state transitions, alerts) is executed by the Go [worker](../backend/README.md#worker-how-it-works) — this package only renders state and issues CRUD calls.
 
 ## Tech Stack
 
@@ -44,7 +44,7 @@ bun run gen:api            # regenerate src/lib/api/schema.ts from the running A
 
 ### API client schema
 
-The committed `src/lib/api/schema.ts` is present, but the current NestJS API does not expose the `/openapi.json` endpoint targeted by the package's legacy `gen:api` script. Consequently, `bun run gen:api` is not a working schema-refresh command for this API. The previous FastAPI/uvicorn instructions do not describe the current backend. No replacement OpenAPI endpoint or generation workflow is configured.
+The committed `src/lib/api/schema.ts` is present, but the Go API does not expose the `/openapi.json` endpoint targeted by the package's legacy `gen:api` script. Consequently, `bun run gen:api` is not a working schema-refresh command for this API. The previous FastAPI/uvicorn instructions do not describe the current backend. No replacement OpenAPI endpoint or generation workflow is configured.
 
 ## Project Layout
 

@@ -1,8 +1,14 @@
-# Never send host secrets, build artifacts, or the root-level worker binary.
+# Never send host secrets, build artifacts, or the root-level binaries.
 .env*
 **/.env*
 .git
 **/.git
+/api
 /worker
 **/dist
 **/node_modules
+
+# Host-only files: test configuration, docs and the entrypoint test.
+e2e.env
+README.md
+docker-entrypoint_test.sh

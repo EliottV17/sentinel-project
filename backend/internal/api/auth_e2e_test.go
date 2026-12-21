@@ -26,7 +26,7 @@ func demoCredentials(t *testing.T) (string, string) {
 	t.Helper()
 	email, password := os.Getenv("DEMO_USER_EMAIL"), os.Getenv("DEMO_USER_PASSWORD")
 	if email == "" || password == "" {
-		t.Fatal("DEMO_USER_EMAIL and DEMO_USER_PASSWORD must be set (load sentinel-api/test/e2e.env)")
+		t.Fatal("DEMO_USER_EMAIL and DEMO_USER_PASSWORD must be set (load backend/e2e.env)")
 	}
 	return email, password
 }

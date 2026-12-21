@@ -5,21 +5,29 @@ Sentinel is an uptime-monitoring service for HTTP and HTTPS endpoints. Authentic
 <!-- TODO: add demo video link -->
 <!-- TODO: add demo screenshots -->
 
-## Run locally with Docker Compose
+## Run locally
 
-Requirements: Docker Engine with the Docker Compose plugin and Git. The development Compose stack starts PostgreSQL, the API, worker, and frontend:
+Requirements: Git, Docker Engine with the Docker Compose plugin, and `make` (on Windows, use WSL). Host-run development also needs Bun 1.4.x and Go. Run `make` to list every target.
 
 ```bash
 git clone https://github.com/EliottV17/sentinel-project.git
 cd sentinel-project
-docker compose up -d --build
+make up        # whole stack in Docker, in the background
+make logs      # follow the logs; `make down` stops everything
 ```
 
-Open the dashboard at <http://localhost:5173>. The API listens at <http://localhost:8000>, and the development database publishes port `5432`. The worker starts with the stack. Development monitor manifests include public example HTTP targets, and the worker makes real requests to them. Review `demo-monitors.json` and `status-monitors.json` before enabling checks if that network activity is not wanted. The Compose configuration and defaults are for local development only.
+For day-to-day work with hot reload, use two terminals instead of `make up` (run `make install` once first):
+
+```bash
+make dev-backend    # terminal 1: PostgreSQL + worker containers, API on :8000
+make dev-frontend   # terminal 2: Vite dev server on :5173 (proxies /api to :8000)
+```
+
+Open the dashboard at <http://localhost:5173>. The API listens at <http://localhost:8000>, and the development database publishes port `5432`. Both workflows start the worker. Development monitor manifests in `seed/` include public example HTTP targets, and the worker makes real requests to them. Review `seed/demo-monitors.json` and `seed/status-monitors.json` before enabling checks if that network activity is not wanted. The Compose configuration and defaults are for local development only.
 
 ### Demo account (local)
 
-After `docker compose up -d --build`, select **Probar demo** (“Try demo”) on the login page to sign in with the seeded demo account. With the `docker-compose.yml` defaults, manual sign-in uses `demo@sentinel.dev` / `DemoPassword123!`. The demo account is limited to 3 monitors with a 60-second minimum interval, and its account and example monitors are reset every 60 minutes.
+After `make up` (or `make dev-backend` + `make dev-frontend`), select **Try the demo** on the login page to sign in with the seeded demo account. With the `compose.yaml` defaults, manual sign-in uses `demo@sentinel.dev` / `DemoPassword123!`. The demo account is limited to 3 monitors with a 60-second minimum interval, and its account and example monitors are reset every 60 minutes.
 
 ## Architecture and data flow
 
@@ -79,36 +87,26 @@ The worker applies hourly retention by default: check results older than 30 days
 sentinel-api/          NestJS REST API, Prisma schema/migrations, Jest tests
 sentinel-worker/       Go checker registry, poll loop, retention, health command
 frontend/              React SPA, Vite, Vitest, Nginx configurations
-docker-compose.yml     Local development stack
+seed/                  Demo and public-status monitor manifests used by seeding
+compose.yaml           Local development stack
+Makefile               Development tasks (run `make` for the list)
 ```
 
 The API owns schema migrations and seed execution. The worker does not create or migrate tables. The frontend and worker do not share a background engine or message broker.
 
 ## Development and verification
 
-Use Bun 1.4.x for package scripts, Node.js for Jest/Vitest test runners, and Go 1.25 or later for the worker. Commands are package-scoped; there is no root package manager.
+Use Bun 1.4.x for package scripts, Node.js for Jest/Vitest test runners, and Go 1.25 or later for the worker. The root `Makefile` wraps the package-scoped commands; there is no root package manager.
 
 ```bash
-# API: sentinel-api/
-bun install
-bun run build
-bun run test
-# Use a dedicated disposable PostgreSQL database for end-to-end tests.
-bun run test:e2e
-
-# Frontend: frontend/
-bun install
-bun run lint
-bun run test
-bun run typecheck
-bun run build
-
-# Worker: sentinel-worker/
-go test -count=1 ./...
-go build ./cmd/worker/
+make install    # bun install (API, frontend), Prisma client, go mod download
+make lint       # frontend ESLint + typecheck, API tsc, worker go vet
+make test       # unit tests: API (Jest), frontend (Vitest), worker (go test)
+make test-e2e   # API end-to-end tests against the disposable sentinel_tests_db
+make clean      # stop containers, DELETE the local database volume, remove build outputs
 ```
 
-The API end-to-end suite uses PostgreSQL and seeds/cleans test fixtures; provide a dedicated disposable test database, never development or production data. `NODE_ENV=test` makes Nest ignore dotenv files, but Prisma still loads `sentinel-api/.env` on its own, so pass the whole test configuration explicitly in the test process environment (`DATABASE_URL`, `SECRET_KEY`, `DEMO_*`, `STATUS_*`; see the `env` block of `.github/workflows/ci.yml`). The e2e suite refuses to start unless the `DATABASE_URL` database name contains `test` (for example `sentinel_tests_db`). Frontend component tests use Vitest/jsdom and mock API calls.
+`make test-e2e` starts PostgreSQL, creates `sentinel_tests_db` if it is missing, pushes the schema, seeds it, and runs the suite with the same configuration as CI. The API end-to-end suite seeds/cleans test fixtures; use a dedicated disposable test database, never development or production data. `NODE_ENV=test` makes Nest ignore dotenv files, but Prisma still loads `sentinel-api/.env` on its own, so pass the whole test configuration explicitly in the test process environment (`DATABASE_URL`, `SECRET_KEY`, `DEMO_*`, `STATUS_*`; see the `env` block of `.github/workflows/ci.yml`). The e2e suite refuses to start unless the `DATABASE_URL` database name contains `test` (for example `sentinel_tests_db`). Frontend component tests use Vitest/jsdom and mock API calls.
 
 ## Author
 

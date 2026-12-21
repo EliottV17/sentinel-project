@@ -1,7 +1,7 @@
 [
   {
-    "seed_key": "portfolio-eliott-velarde",
-    "name": "Eliott Velarde Portfolio",
-    "target": "https://eliottvelarde.com"
+    "seed_key": "example-org",
+    "name": "Example Organization",
+    "target": "https://example.org"
   }
 ]

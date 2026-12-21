@@ -82,4 +82,4 @@ In the local Docker Compose stack, the SPA is served as static files by **nginx*
 - `VITE_API_BASE_URL` is a build `ARG` (default `""` → same-origin `/api`).
 - `nginx.conf` proxies `/api/` to the `api` compose service (port 8000) and falls unknown routes back to `index.html` (SPA routing).
 
-In the full stack (`docker compose up -d --build` from the repo root), the frontend is exposed on **http://localhost:5173**.
+In the full stack (`make up`, i.e. `docker compose up -d --build` with `compose.yaml`, from the repo root), the frontend is exposed on **http://localhost:5173**.

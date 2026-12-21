@@ -6,5 +6,6 @@
     "^.+\\.(t|j)s$": "ts-jest"
   },
   "testEnvironment": "node",
+  "globalSetup": "<rootDir>/e2e-database-guard.ts",
   "maxWorkers": 1
 }

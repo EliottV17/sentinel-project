@@ -348,23 +348,32 @@ func TestE2EMonitorQuotaIsRaceSafe(t *testing.T) {
 	token := a.token(t, owner)
 
 	const attempts = 18 // under the monitors throttler (20 per window and IP)
+	type result struct {
+		status int
+		err    error
+	}
+	// The goroutines only report through the channel (tryDo never fails the test); every
+	// failure is raised here, on the test goroutine.
 	var wg sync.WaitGroup
-	results := make(chan int, attempts)
+	results := make(chan result, attempts)
 	for i := range attempts {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			resp := a.do(t, "POST", "/api/v1/monitors", map[string]any{
+			resp, err := a.tryDo("POST", "/api/v1/monitors", map[string]any{
 				"name": "Race " + strconv.Itoa(i), "target": "https://example.com",
 			}, requestOptions{Token: token})
-			results <- resp.status
+			results <- result{status: resp.status, err: err}
 		}()
 	}
 	wg.Wait()
 	close(results)
 	var statuses []int
-	for status := range results {
-		statuses = append(statuses, status)
+	for r := range results {
+		if r.err != nil {
+			t.Fatalf("concurrent create: %v", r.err)
+		}
+		statuses = append(statuses, r.status)
 	}
 	created := 0
 	for _, status := range statuses {

@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -35,33 +36,88 @@ const (
 
 var phcBase64 = base64.RawStdEncoding
 
-// HashPassword returns an argon2id PHC string:
-// $argon2id$v=19$m=65536,t=3,p=4$<salt>$<hash> (unpadded standard base64).
+// maxConcurrentHashes bounds the argon2 derivations running at once in this process.
+// Each one allocates its memory cost (64 MiB for our own hashes), so without a bound a
+// burst of logins or registrations could allocate gigabytes. Node argon2 ran on the
+// libuv thread pool, whose default size (UV_THREADPOOL_SIZE) is 4; the same fixed 4
+// keeps the NestJS memory ceiling (about 256 MiB) independent of GOMAXPROCS, and each
+// derivation already uses 4 lanes in parallel.
+const maxConcurrentHashes = 4
+
+// hashSlots is the semaphore of maxConcurrentHashes derivation slots.
+var hashSlots = make(chan struct{}, maxConcurrentHashes)
+
+// deriveKey computes an argon2id (or argon2i) key; a variable so tests can observe the
+// concurrency bound.
+var deriveKey = func(argon2id bool, password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
+	if argon2id {
+		return argon2.IDKey(password, salt, time, memory, threads, keyLen)
+	}
+	return argon2.Key(password, salt, time, memory, threads, keyLen)
+}
+
+// boundedDeriveKey waits for a derivation slot, giving up with ctx's error when ctx ends
+// first (or has already ended), then derives the key.
+func boundedDeriveKey(ctx context.Context, argon2id bool, password, salt []byte, time, memory uint32,
+	threads uint8, keyLen uint32) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case hashSlots <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-hashSlots }()
+	return deriveKey(argon2id, password, salt, time, memory, threads, keyLen), nil
+}
+
+// HashPassword is HashPasswordContext without cancellation: it still waits for a
+// derivation slot, however long that takes.
 func HashPassword(password string) (string, error) {
+	return HashPasswordContext(context.Background(), password)
+}
+
+// HashPasswordContext returns an argon2id PHC string:
+// $argon2id$v=19$m=65536,t=3,p=4$<salt>$<hash> (unpadded standard base64).
+// At most maxConcurrentHashes derivations run at once; a caller waiting for a slot
+// returns ctx's error as soon as ctx ends.
+func HashPasswordContext(ctx context.Context, password string) (string, error) {
 	salt := make([]byte, argonSaltLength)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("generate salt: %w", err)
 	}
-	key := argon2.IDKey([]byte(password), salt, argonTime, argonMemoryKiB, argonParallelism, argonKeyLength)
+	key, err := boundedDeriveKey(ctx, true, []byte(password), salt, argonTime, argonMemoryKiB, argonParallelism, argonKeyLength)
+	if err != nil {
+		return "", err
+	}
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, argonMemoryKiB, argonTime,
 		argonParallelism, phcBase64.EncodeToString(salt), phcBase64.EncodeToString(key)), nil
 }
 
-// VerifyPassword reports whether password matches an argon2id or argon2i PHC string
-// (version 19), reading the cost parameters from the string. Any malformed or
-// unsupported hash (including argon2d) is a mismatch, never a panic.
+// VerifyPassword is VerifyPasswordContext without cancellation: it still waits for a
+// derivation slot, however long that takes.
 func VerifyPassword(encoded, password string) bool {
+	ok, _ := VerifyPasswordContext(context.Background(), encoded, password)
+	return ok
+}
+
+// VerifyPasswordContext reports whether password matches an argon2id or argon2i PHC
+// string (version 19), reading the cost parameters from the string. Any malformed or
+// unsupported hash (including argon2d) is a mismatch, never a panic, and is rejected
+// without waiting for a slot. The error is non-nil only when ctx ended before the key
+// was derived (see HashPasswordContext for the concurrency bound).
+func VerifyPasswordContext(ctx context.Context, encoded, password string) (bool, error) {
 	h, ok := parsePHC(encoded)
 	if !ok {
-		return false
+		return false, nil
 	}
-	var key []byte
-	if h.variant == "argon2id" {
-		key = argon2.IDKey([]byte(password), h.salt, h.time, h.memory, h.threads, uint32(len(h.key)))
-	} else {
-		key = argon2.Key([]byte(password), h.salt, h.time, h.memory, h.threads, uint32(len(h.key)))
+	key, err := boundedDeriveKey(ctx, h.variant == "argon2id", []byte(password), h.salt, h.time, h.memory, h.threads,
+		uint32(len(h.key)))
+	if err != nil {
+		return false, err
 	}
-	return subtle.ConstantTimeCompare(key, h.key) == 1
+	return subtle.ConstantTimeCompare(key, h.key) == 1, nil
 }
 
 type phcHash struct {

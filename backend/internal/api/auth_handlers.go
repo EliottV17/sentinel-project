@@ -39,10 +39,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	user, found, err := s.findLoginUser(r.Context(), login)
 	if err != nil {
-		writeInternalError(w, r, err)
+		writeRequestError(w, r, err)
 		return
 	}
-	if !found || !auth.VerifyPassword(user.Password, password) {
+	matched := false
+	if found {
+		if matched, err = auth.VerifyPasswordContext(r.Context(), user.Password, password); err != nil {
+			writeRequestError(w, r, err)
+			return
+		}
+	}
+	if !matched {
 		writeError(w, http.StatusUnauthorized, "Incorrect username or password")
 		return
 	}
@@ -51,6 +58,18 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		ttl = s.cfg.DemoAccessTokenTTL
 	}
 	s.writeToken(w, r, user.Email, user.IsDemo, ttl)
+}
+
+// writeRequestError answers a failure of work done for r. When r's context ended (the
+// client went away or its deadline passed) and err comes from that, the request was
+// abandoned, not failed: 503 "Request cancelled", not logged. Anything else is the
+// logged generic 500.
+func writeRequestError(w http.ResponseWriter, r *http.Request, err error) {
+	if ctxErr := r.Context().Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+		writeError(w, http.StatusServiceUnavailable, "Request cancelled")
+		return
+	}
+	writeInternalError(w, r, err)
 }
 
 // findLoginUser looks the identifier up as an email, then as a username.

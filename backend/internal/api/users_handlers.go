@@ -89,15 +89,15 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	if message, err := s.registrationConflict(ctx, params.Email, params.Username); err != nil {
-		writeInternalError(w, r, err)
+		writeRequestError(w, r, err)
 		return
 	} else if message != "" {
 		writeError(w, http.StatusBadRequest, message)
 		return
 	}
-	hash, err := auth.HashPassword(password)
+	hash, err := auth.HashPasswordContext(ctx, password)
 	if err != nil {
-		writeInternalError(w, r, err)
+		writeRequestError(w, r, err)
 		return
 	}
 	params.Password = hash
@@ -112,7 +112,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, message)
 			return
 		}
-		writeInternalError(w, r, err)
+		writeRequestError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, newUserResponse(user))

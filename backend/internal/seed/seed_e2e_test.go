@@ -2,7 +2,7 @@
 
 // Port of sentinel-api/test/status-seed.e2e-spec.ts plus database-backed checks of the
 // demo seed and the full `api seed` run. Needs DATABASE_URL naming a disposable database
-// whose name contains "test" (load sentinel-api/test/e2e.env first). Tests share and
+// whose name contains "test" (load backend/e2e.env first). Tests share and
 // truncate the database; they must not run in parallel.
 package seed
 
@@ -460,6 +460,40 @@ func TestE2ESeedDemoRestoresManifestAndKeepsExtraMonitors(t *testing.T) {
 	}
 }
 
+func TestE2ESeedDemoRejectsInvalidEntryWithoutWritingAndDefaultsCheckConfig(t *testing.T) {
+	pool := testDatabase(t)
+	ctx := context.Background()
+	email, password := "demo-seed-invalid@example.test", "DemoPassword123!"
+	s := Seeder{DB: pool, Getenv: envWith(map[string]string{"DEMO_USER_EMAIL": "", "DEMO_USER_PASSWORD": ""}), DemoMaxMonitors: 3}
+	valid := DemoMonitor{SeedKey: ptr("example-website"), Name: "Example Website", Target: "https://example.com",
+		Frequency: 60, CheckType: "http"}
+	invalid := DemoMonitor{SeedKey: ptr("bad-frequency"), Name: "Bad", Target: "https://api.github.com",
+		Frequency: 0, CheckType: "http", CheckConfig: []byte(`{}`)}
+
+	err := s.Demo(ctx, DemoManifest{User: DemoUser{Email: email, Password: password}, Monitors: []DemoMonitor{valid, invalid}})
+	if err == nil || err.Error() != "Invalid demo monitor manifest entry: bad-frequency" {
+		t.Fatalf("Demo(invalid entry) = %v", err)
+	}
+	if !userMissing(t, pool, email) {
+		t.Fatal("an invalid manifest created the demo user")
+	}
+	var monitors int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM monitor`).Scan(&monitors); err != nil {
+		t.Fatal(err)
+	}
+	if monitors != 0 {
+		t.Fatalf("an invalid manifest wrote %d monitor(s)", monitors)
+	}
+
+	if err := s.Demo(ctx, DemoManifest{User: DemoUser{Email: email, Password: password}, Monitors: []DemoMonitor{valid}}); err != nil {
+		t.Fatal(err)
+	}
+	seeded := bySeedKey(monitorsOf(t, pool, mustUser(t, pool, email).ID))["example-website"]
+	if string(seeded.CheckConfig) != "{}" || seeded.CheckType != "http" || seeded.Frequency != 60 {
+		t.Fatalf("seeded monitor = %+v, want check_config {} and check_type http every 60 s", seeded)
+	}
+}
+
 func TestE2ESeedRunIsIdempotent(t *testing.T) {
 	pool := testDatabase(t)
 	ctx := context.Background()
@@ -469,7 +503,7 @@ func TestE2ESeedRunIsIdempotent(t *testing.T) {
 	})
 	demoEmail, demoPassword, owner := getenv("DEMO_USER_EMAIL"), getenv("DEMO_USER_PASSWORD"), getenv("STATUS_OWNER_EMAIL")
 	if demoEmail == "" || demoPassword == "" || owner == "" {
-		t.Fatal("load sentinel-api/test/e2e.env: DEMO_USER_EMAIL, DEMO_USER_PASSWORD and STATUS_OWNER_EMAIL are required")
+		t.Fatal("load backend/e2e.env: DEMO_USER_EMAIL, DEMO_USER_PASSWORD and STATUS_OWNER_EMAIL are required")
 	}
 	cfg, err := config.Load(getenv)
 	if err != nil {

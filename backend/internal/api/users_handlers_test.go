@@ -11,6 +11,7 @@ import (
 
 	"github.com/EliottV17/sentinel-project/backend/internal/auth"
 	"github.com/EliottV17/sentinel-project/backend/internal/store"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -147,5 +148,39 @@ func TestMeReturnsUserResponse(t *testing.T) {
 	}
 	if _, leaked := body["password"]; leaked {
 		t.Fatal("password leaked in the user response")
+	}
+}
+
+func TestCreateUserAbandonedWhenRequestContextEndsBeforeHashing(t *testing.T) {
+	s := unitServer(t, nil)
+	var inserts int
+	s.queries = store.New(fakeDB{t: t, row: func(_ context.Context, sql string) pgx.Row {
+		if strings.Contains(sql, "INSERT") {
+			inserts++
+			return scanRow{err: errors.New("unexpected insert")}
+		}
+		return scanRow{err: pgx.ErrNoRows}
+	}})
+	logs := captureLog(t)
+	rec := sendWithContext(cancelledContext(), s.Handler(), "POST", "/api/v1/users", userBodyWith(nil))
+	assertError(t, rec, 503, "Request cancelled", "Service Unavailable")
+	if inserts != 0 {
+		t.Fatalf("abandoned registration inserted %d user(s), want none", inserts)
+	}
+	if logs.Len() != 0 {
+		t.Fatalf("abandoned registration logged %q, want nothing", logs.String())
+	}
+}
+
+func TestCreateUserAbandonedWhenLookupFailsWithRequestContext(t *testing.T) {
+	s := unitServer(t, nil)
+	s.queries = store.New(fakeDB{t: t, row: func(ctx context.Context, _ string) pgx.Row {
+		return scanRow{err: fmt.Errorf("query: %w", ctx.Err())}
+	}})
+	logs := captureLog(t)
+	rec := sendWithContext(cancelledContext(), s.Handler(), "POST", "/api/v1/users", userBodyWith(nil))
+	assertError(t, rec, 503, "Request cancelled", "Service Unavailable")
+	if logs.Len() != 0 {
+		t.Fatalf("abandoned registration logged %q, want nothing", logs.String())
 	}
 }

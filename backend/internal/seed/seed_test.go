@@ -178,3 +178,41 @@ func TestDemoSeedValidatesBeforeDatabaseAccess(t *testing.T) {
 	assertErr(t, s.Demo(context.Background(), DemoManifest{User: user, Monitors: monitors(t, emptyKey)}),
 		"Invalid demo monitor manifest entry: ")
 }
+
+func TestDemoSeedValidatesEveryEntryFieldBeforeDatabaseAccess(t *testing.T) {
+	valid := `{"seed_key":"ok","name":"Ok","target":"https://example.com","frequency":60,"check_type":"http","check_config":{}}`
+	entry := func(fields string) string {
+		return `{"seed_key":"k","name":"K","target":"https://example.com"` + fields + `}`
+	}
+	cases := []struct{ name, entry string }{
+		{"missing frequency", entry(`,"check_type":"http","check_config":{}`)},
+		{"null frequency", entry(`,"frequency":null,"check_type":"http","check_config":{}`)},
+		{"zero frequency", entry(`,"frequency":0,"check_type":"http","check_config":{}`)},
+		{"negative frequency", entry(`,"frequency":-60,"check_type":"http","check_config":{}`)},
+		{"fractional frequency", entry(`,"frequency":60.5,"check_type":"http","check_config":{}`)},
+		{"string frequency", entry(`,"frequency":"60","check_type":"http","check_config":{}`)},
+		{"int32 overflow frequency", entry(`,"frequency":2147483648,"check_type":"http","check_config":{}`)},
+		{"missing check_type", entry(`,"frequency":60,"check_config":{}`)},
+		{"null check_type", entry(`,"frequency":60,"check_type":null,"check_config":{}`)},
+		{"empty check_type", entry(`,"frequency":60,"check_type":"","check_config":{}`)},
+		{"unknown check_type", entry(`,"frequency":60,"check_type":"tcp","check_config":{}`)},
+		{"non-string check_type", entry(`,"frequency":60,"check_type":1,"check_config":{}`)},
+		{"array check_config", entry(`,"frequency":60,"check_type":"http","check_config":[]`)},
+		{"string check_config", entry(`,"frequency":60,"check_type":"http","check_config":"{}"`)},
+		{"number check_config", entry(`,"frequency":60,"check_type":"http","check_config":1`)},
+		{"null check_config", entry(`,"frequency":60,"check_type":"http","check_config":null`)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var list []DemoMonitor
+			if err := json.Unmarshal([]byte("["+valid+","+tc.entry+"]"), &list); err != nil {
+				t.Fatalf("decode manifest: %v", err)
+			}
+			s := Seeder{DB: noDB{t}, Getenv: env(nil), DemoMaxMonitors: 3}
+			err := s.Demo(context.Background(), DemoManifest{
+				User: DemoUser{Email: "demo@sentinel.dev", Password: "DemoPassword123!"}, Monitors: list,
+			})
+			assertErr(t, err, "Invalid demo monitor manifest entry: k")
+		})
+	}
+}

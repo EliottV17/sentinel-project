@@ -1,10 +1,14 @@
 package auth
 
 import (
+	"context"
 	"encoding/base64"
+	"errors"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // Hashes produced by node argon2 0.41.1 in sentinel-api (its defaults):
@@ -104,5 +108,171 @@ func TestVerifyPasswordRejectsMalformedHashes(t *testing.T) {
 				t.Fatalf("VerifyPassword(%q) = true, want false", hash)
 			}
 		})
+	}
+}
+
+func TestPasswordContextVariantsReturnContextErrorWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	hash, err := HashPasswordContext(ctx, nodePassword)
+	if hash != "" || !errors.Is(err, context.Canceled) {
+		t.Fatalf("HashPasswordContext(cancelled) = %q, %v; want \"\", context.Canceled", hash, err)
+	}
+	ok, err := VerifyPasswordContext(ctx, nodeArgon2idHash, nodePassword)
+	if ok || !errors.Is(err, context.Canceled) {
+		t.Fatalf("VerifyPasswordContext(cancelled) = %v, %v; want false, context.Canceled", ok, err)
+	}
+	if elapsed := time.Since(start); elapsed > 50*time.Millisecond {
+		t.Fatalf("cancelled calls took %v; they must not derive a key", elapsed)
+	}
+}
+
+func TestVerifyPasswordContextMatchesVerifyPassword(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		hash, password string
+		want           bool
+	}{
+		{nodeArgon2idHash, nodePassword, true},
+		{nodeArgon2iHash, nodePassword, true},
+		{nodeArgon2idHash, "WrongPassword123", false},
+		{"not-a-valid-hash", nodePassword, false},
+	} {
+		ok, err := VerifyPasswordContext(ctx, tc.hash, tc.password)
+		if ok != tc.want || err != nil {
+			t.Errorf("VerifyPasswordContext(%q, %q) = %v, %v; want %v, nil", tc.hash, tc.password, ok, err, tc.want)
+		}
+	}
+	hash, err := HashPasswordContext(ctx, "Password123")
+	if err != nil || !phcPattern.MatchString(hash) || !VerifyPassword(hash, "Password123") {
+		t.Fatalf("HashPasswordContext = %q, %v; want a verifiable node-default PHC string", hash, err)
+	}
+}
+
+// blockingDeriveKey replaces deriveKey for the test: every derivation counts itself in
+// flight and waits for release, so the test can observe the concurrency bound.
+type blockingDeriveKey struct {
+	mu       sync.Mutex
+	inFlight int
+	peak     int
+	entered  chan struct{}
+	release  chan struct{}
+}
+
+func installBlockingDeriveKey(t *testing.T) *blockingDeriveKey {
+	t.Helper()
+	b := &blockingDeriveKey{entered: make(chan struct{}, 1000), release: make(chan struct{})}
+	original := deriveKey
+	deriveKey = func(argon2id bool, password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
+		b.mu.Lock()
+		b.inFlight++
+		if b.inFlight > b.peak {
+			b.peak = b.inFlight
+		}
+		b.mu.Unlock()
+		b.entered <- struct{}{}
+		<-b.release
+		b.mu.Lock()
+		b.inFlight--
+		b.mu.Unlock()
+		return make([]byte, keyLen)
+	}
+	t.Cleanup(func() { deriveKey = original })
+	return b
+}
+
+func TestPasswordHashingConcurrencyIsBounded(t *testing.T) {
+	if maxConcurrentHashes < 1 {
+		t.Fatalf("maxConcurrentHashes = %d, want at least 1", maxConcurrentHashes)
+	}
+	b := installBlockingDeriveKey(t)
+	callers := 3 * maxConcurrentHashes
+	errs := make(chan error, callers)
+	for i := 0; i < callers; i++ {
+		go func(i int) {
+			var err error
+			if i%2 == 0 {
+				_, err = HashPasswordContext(context.Background(), nodePassword)
+			} else {
+				_, err = VerifyPasswordContext(context.Background(), nodeArgon2idHash, nodePassword)
+			}
+			errs <- err
+		}(i)
+	}
+	for i := 0; i < maxConcurrentHashes; i++ {
+		select {
+		case <-b.entered:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("only %d of %d derivations started", i, maxConcurrentHashes)
+		}
+	}
+	// Every slot is taken: no further caller may start a derivation.
+	select {
+	case <-b.entered:
+		t.Fatalf("derivation %d started while %d were in flight", maxConcurrentHashes+1, maxConcurrentHashes)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// A waiting caller whose context ends gives up promptly with the context error.
+	ctx, cancel := context.WithCancel(context.Background())
+	waiting := make(chan error, 1)
+	go func() {
+		_, err := VerifyPasswordContext(ctx, nodeArgon2idHash, nodePassword)
+		waiting <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-waiting:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("waiting VerifyPasswordContext after cancel = %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("waiting VerifyPasswordContext did not return after its context was cancelled")
+	}
+
+	close(b.release)
+	for i := 0; i < callers; i++ {
+		select {
+		case err := <-errs:
+			if err != nil {
+				t.Fatalf("caller error = %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("only %d of %d callers finished", i, callers)
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.peak != maxConcurrentHashes {
+		t.Fatalf("peak concurrent derivations = %d, want %d", b.peak, maxConcurrentHashes)
+	}
+}
+
+func TestPasswordWithoutContextIsBoundedToo(t *testing.T) {
+	b := installBlockingDeriveKey(t)
+	done := make(chan struct{}, maxConcurrentHashes+1)
+	for i := 0; i <= maxConcurrentHashes; i++ {
+		go func() {
+			VerifyPassword(nodeArgon2idHash, nodePassword)
+			done <- struct{}{}
+		}()
+	}
+	for i := 0; i < maxConcurrentHashes; i++ {
+		select {
+		case <-b.entered:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("only %d derivations started", i)
+		}
+	}
+	select {
+	case <-b.entered:
+		t.Fatal("VerifyPassword exceeded the concurrency bound")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(b.release)
+	for i := 0; i <= maxConcurrentHashes; i++ {
+		<-done
 	}
 }

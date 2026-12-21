@@ -24,7 +24,7 @@ make dev-frontend  # terminal 2: Vite dev server on :5173 (bun run dev; proxies 
 make install       # bun install --frozen-lockfile (API, frontend), prisma generate, go mod download
 make lint          # frontend lint + typecheck, API tsc --noEmit, worker go vet
 make test          # API jest, frontend vitest, worker go test
-make test-e2e      # API e2e against sentinel_tests_db with the CI env
+make test-e2e      # recreate sentinel_tests_db, migrate deploy + seed, API e2e with sentinel-api/test/e2e.env (shared with CI)
 make clean         # docker compose down -v (deletes the DB volume) + remove dist/coverage
 ```
 
@@ -62,7 +62,7 @@ PORT=8000
 
 ## Test prerequisites
 
-- Run the API e2e suite with `make test-e2e`: it creates `sentinel_tests_db` if missing (Compose only creates `sentinel_db`), pushes the schema, seeds, and runs `bun run test:e2e` with the CI env. The suite seeds and cleans fixtures, so it must use that disposable database, never development or production data.
+- Run the API e2e suite with `make test-e2e`: it drops and recreates `sentinel_tests_db` on every run (Compose only creates `sentinel_db`), applies the migrations (`prisma migrate deploy`), seeds, and runs `bun run test:e2e` with `sentinel-api/test/e2e.env`, the single source of the e2e configuration that CI also loads. The suite seeds and cleans fixtures, so it must use that disposable database, never development or production data.
 - `NODE_ENV=test` makes Nest ignore dotenv files, but Prisma still loads `sentinel-api/.env` on import. Always pass test configuration (`DATABASE_URL`, `SECRET_KEY`, ...) explicitly in the test process environment, as CI does (`DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/sentinel_tests_db`); otherwise a host-run `bun run test:e2e` hits the development database.
 - Schema changes go through Prisma migrations in `sentinel-api/prisma/migrations/`.
 

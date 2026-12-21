@@ -29,20 +29,11 @@ DEV_ENV := \
 	STATUS_OWNER_EMAIL='' \
 	STATUS_MONITORS_MANIFEST_PATH='../seed/status-monitors.json'
 
-# End-to-end test settings: same as the `env:` block of .github/workflows/ci.yml.
-# Always the disposable sentinel_tests_db, never the development sentinel_db.
+# End-to-end test settings live in $(API_DIR)/test/e2e.env, shared with CI (.github/workflows/ci.yml).
+# Always the disposable sentinel_tests_db (the DATABASE_URL in that file), never the development sentinel_db.
 TEST_DB_NAME := sentinel_tests_db
-TEST_ENV := \
-	DATABASE_URL='postgresql://postgres:postgres@127.0.0.1:5432/$(TEST_DB_NAME)' \
-	SECRET_KEY='super-secret-key-para-tests-ci' \
-	DEMO_USER_EMAIL='demo@sentinel.dev' \
-	DEMO_USER_PASSWORD='DemoPassword123!' \
-	DEMO_MAX_MONITORS='3' \
-	DEMO_MIN_FREQUENCY_SECONDS='60' \
-	DEMO_ACCESS_TOKEN_EXPIRE_MINUTES='15' \
-	DEMO_MONITORS_MANIFEST_PATH='../seed/demo-monitors.json' \
-	STATUS_OWNER_EMAIL='status-owner-7c92@example.com' \
-	STATUS_MONITORS_MANIFEST_PATH='../seed/status-monitors.json'
+TEST_ENV_FILE := ./test/e2e.env
+LOAD_TEST_ENV := set -a && . $(TEST_ENV_FILE) && set +a
 
 .PHONY: help up down logs db dev-backend dev-frontend install test test-e2e lint clean
 
@@ -83,12 +74,14 @@ test: ## Run unit tests (API, frontend, worker)
 	cd $(FRONTEND_DIR) && LANG=C.UTF-8 LC_ALL=C.UTF-8 bun run test
 	cd $(WORKER_DIR) && go test -count=1 ./...
 
-test-e2e: db ## Run API end-to-end tests against the disposable sentinel_tests_db (created if missing)
-	@$(COMPOSE) exec -T db psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$(TEST_DB_NAME)'" | grep -q 1 \
-		|| $(COMPOSE) exec -T db createdb -U postgres $(TEST_DB_NAME)
-	cd $(API_DIR) && env $(TEST_ENV) bunx prisma db push --skip-generate
-	cd $(API_DIR) && env $(TEST_ENV) bun run prisma:seed
-	cd $(API_DIR) && env $(TEST_ENV) bun run test:e2e
+test-e2e: db ## Recreate the disposable sentinel_tests_db, apply migrations + seed, run API end-to-end tests
+	@cd $(API_DIR) && $(LOAD_TEST_ENV) && case "$$DATABASE_URL" in */$(TEST_DB_NAME)) ;; \
+		*) echo "$(TEST_ENV_FILE) DATABASE_URL must point at $(TEST_DB_NAME)" >&2; exit 1 ;; esac
+	$(COMPOSE) exec -T db dropdb -U postgres --if-exists --force $(TEST_DB_NAME)
+	$(COMPOSE) exec -T db createdb -U postgres $(TEST_DB_NAME)
+	cd $(API_DIR) && $(LOAD_TEST_ENV) && bunx prisma migrate deploy
+	cd $(API_DIR) && $(LOAD_TEST_ENV) && bun run prisma:seed
+	cd $(API_DIR) && $(LOAD_TEST_ENV) && bun run test:e2e
 
 lint: ## Lint and typecheck (frontend ESLint + tsc, API tsc, worker go vet)
 	cd $(FRONTEND_DIR) && bun run lint && bun run typecheck

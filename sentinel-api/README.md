@@ -38,7 +38,7 @@ bun install
 bunx prisma generate
 
 # 3. Sincronizar el esquema con la base de datos
-bunx prisma db push
+bunx prisma migrate deploy
 
 # 4. Iniciar servidor en modo desarrollo
 bun run start:dev
